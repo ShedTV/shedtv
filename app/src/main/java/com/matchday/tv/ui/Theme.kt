@@ -37,6 +37,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -374,5 +376,42 @@ fun TouchMoveButtons(onMove: (Int) -> Unit, onDone: () -> Unit) {
             Modifier.height(34.dp).background(Palette.Accent, RoundedCornerShape(8.dp)).touchTap({ onDone() }).padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center,
         ) { androidx.tv.material3.Text("Done", color = Palette.Background, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+    }
+}
+
+/**
+ * Quick subscription switcher for the top of Live TV and the guide (only with two or more subscriptions).
+ * OK opens the list in place; pick one and ShedTV switches and comes back to this screen.
+ */
+@Composable
+fun SubscriptionPicker(vm: com.matchday.tv.AppViewModel, here: com.matchday.tv.Screen, modifier: Modifier = Modifier) {
+    val subs = vm.subscriptions
+    if (subs.size < 2) return
+    val active = vm.activeSubscription
+    var open by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Column(
+        modifier.onFocusChanged { if (!it.hasFocus) open = false },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        FocusTile(onClick = { open = !open }, selected = open, corner = 8.dp, focusedScale = 1.04f) {
+            androidx.tv.material3.Text(
+                "⇄  " + (active?.name ?: "Subscription") + if (open) "  ▴" else "  ▾",
+                fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.background(Palette.Accent.copy(alpha = 0.12f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+        if (open) subs.forEach { sub ->
+            val isActive = sub.id == active?.id
+            FocusTile(
+                onClick = { open = false; if (!isActive) vm.switchSubscription(sub, stayOn = here) },
+                selected = isActive, corner = 8.dp, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth(),
+            ) {
+                androidx.tv.material3.Text(
+                    (if (isActive) "✓  " else "     ") + sub.name, fontSize = 13.sp, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                )
+            }
+        }
     }
 }

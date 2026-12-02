@@ -105,6 +105,7 @@ fun LiveTvScreen(vm: AppViewModel) {
             Text("LIVE TV", color = Palette.Text, fontWeight = FontWeight.Bold, fontFamily = DisplayFamily, fontSize = 24.sp, letterSpacing = 1.sp,
                 modifier = Modifier.padding(start = 6.dp, top = 2.dp))
             Spacer(Modifier.height(6.dp))
+            SubscriptionPicker(vm, com.matchday.tv.Screen.Live, Modifier.padding(start = 4.dp, bottom = 4.dp))
             Row(Modifier.padding(start = 4.dp)) { SmallButton("⚙  Manage categories") { vm.navigate(com.matchday.tv.Screen.Categories) } }
             Spacer(Modifier.height(4.dp))
             LazyColumn(

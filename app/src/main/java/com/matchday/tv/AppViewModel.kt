@@ -1042,10 +1042,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         screen = if (client != null) Screen.Settings else Screen.Login
     }
 
-    fun switchSubscription(sub: Subscription) {
+    /** [stayOn]: the screen to come back to once it's connected (Live TV, the guide); otherwise the start screen. */
+    fun switchSubscription(sub: Subscription, stayOn: Screen? = null) {
         if (sub.id == activeSubscription?.id && client != null) return
+        afterConnect = stayOn
         connect(sub, saveOnSuccess = false)
     }
+    private var afterConnect: Screen? = null
 
     fun removeSubscription(sub: Subscription) {
         subscriptions = subscriptions.filterNot { it.id == sub.id }
@@ -1140,7 +1143,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val ids = chans.mapTo(HashSet()) { it.streamId }
                 favourites = favourites.filterTo(HashSet()) { it in ids }
                 selectedCategoryId = CATEGORY_ALL
-                screen = homeBase()
+                screen = afterConnect ?: homeBase()
+                afterConnect = null
                 loadGuide()
                 loadBackups()
             } catch (e: Exception) {

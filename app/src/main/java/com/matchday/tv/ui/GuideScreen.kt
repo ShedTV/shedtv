@@ -219,6 +219,7 @@ fun GuideScreen(vm: AppViewModel) {
         Column(Modifier.width(170.dp).fillMaxHeight().padding(start = 8.dp, top = 22.dp)) {
             Text("GUIDE", color = Palette.Text, fontWeight = FontWeight.Bold, fontFamily = DisplayFamily, fontSize = 22.sp, letterSpacing = 1.sp,
                 modifier = Modifier.padding(start = 8.dp, bottom = 6.dp))
+            SubscriptionPicker(vm, Screen.Guide, Modifier.padding(start = 4.dp, bottom = 4.dp))
             FocusTile(onClick = { vm.navigate(Screen.Categories) }, corner = 8.dp, focusedScale = 1.04f, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)) {
                 Text("⚙  Manage categories", fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.background(Color(0x14FFFFFF), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp))
