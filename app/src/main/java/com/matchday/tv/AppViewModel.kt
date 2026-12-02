@@ -839,6 +839,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var guideLoadedAt = 0L
 
     var searchQuery by mutableStateOf("")
+    /** Kept so Back from a result shows the same results straight away, on the item you picked. */
+    var searchResultsCache = SearchResults()
+    var searchFocusKey: String? = null
+    /** Where Back from a film or series page goes (Search, Home...); null means the Films or Series list. */
+    var detailsFrom: Screen? = null
+
+    /** Open a film or series page, remembering where Back should return to. */
+    fun openMovie(m: com.matchday.tv.data.VodItem, from: Screen) { library.showMovie(m); navigate(Screen.MovieDetails); detailsFrom = from }
+    fun openSeries(s: com.matchday.tv.data.SeriesItem, from: Screen) { library.showSeries(s); navigate(Screen.SeriesDetails); detailsFrom = from }
+    fun backFromDetails(fallback: Screen) { navigate(detailsFrom ?: fallback) }
 
     /** Record live channels to storage so they can be paused and rewound. */
     var liveRewind by mutableStateOf(prefs.liveRewind)
@@ -1219,6 +1229,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (kidsMode && to in mainScreens) unlocked = false // leaving Settings locks it again
+        if (to != Screen.MovieDetails && to != Screen.SeriesDetails && to != Screen.VodPlayer) detailsFrom = null
         screen = to
         if (to in mainScreens) prefs.lastScreen = mainScreens.getValue(to)
     }
@@ -1251,11 +1262,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun resume(e: com.matchday.tv.data.WatchEntry) {
         if (e.kind == "movie") {
             val item = library.movies.firstOrNull { library.historyId(it.subId, it.id) == e.id }
-            if (item != null) { library.showMovie(item); returnScreen = screen; navigate(Screen.MovieDetails) }
+            if (item != null) { returnScreen = screen; openMovie(item, screen) }
             else { library.loadMovies(); flash = "Loading films… try again in a moment." }
         } else {
             val show = library.series.firstOrNull { library.historyId(it.subId, it.id) == e.parentId }
-            if (show != null) { library.showSeries(show); returnScreen = screen; navigate(Screen.SeriesDetails) }
+            if (show != null) { returnScreen = screen; openSeries(show, screen) }
             else { library.loadSeries(); flash = "Loading series… try again in a moment." }
         }
     }

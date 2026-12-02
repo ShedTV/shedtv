@@ -286,7 +286,7 @@ fun MovieDetailsScreen(vm: AppViewModel) {
     val resume = lib.resumePoint("movie", lib.historyId(movie.subId, movie.id))
     val playFocus = remember { FocusRequester() }
     LaunchedEffect(movie.id) { delay(80); runCatching { playFocus.requestFocus() } }
-    BackHandler { vm.navigate(Screen.Movies) }
+    BackHandler { vm.backFromDetails(Screen.Movies) }
 
     DetailsBackdrop(info?.backdrop ?: movie.poster) {
         Row(Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 48.dp), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
@@ -357,7 +357,7 @@ fun SeriesDetailsScreen(vm: AppViewModel) {
     LaunchedEffect(info) {
         if (info != null && !focusedOnce) { delay(100); runCatching { firstFocus.requestFocus() }; focusedOnce = true }
     }
-    BackHandler { vm.navigate(Screen.Series) }
+    BackHandler { vm.backFromDetails(Screen.Series) }
 
     DetailsBackdrop(info?.backdrop ?: show.cover) {
         Column(Modifier.fillMaxSize().padding(start = 56.dp, end = 40.dp, top = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

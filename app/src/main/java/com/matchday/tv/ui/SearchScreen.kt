@@ -62,7 +62,11 @@ private val searchDay = SimpleDateFormat("EEE HH:mm", Locale.UK)
 fun SearchScreen(vm: AppViewModel) {
     val lib = vm.library
     val now = rememberNow()
-    var results by remember { mutableStateOf(SearchResults()) }
+    var results by remember { mutableStateOf(vm.searchResultsCache) }
+    // Coming back from a result: land on the one you picked.
+    val back = remember { FocusRequester() }
+    val returnKey = remember { vm.searchFocusKey }
+    fun picked(key: String) { vm.searchFocusKey = key; vm.searchResultsCache = results }
     val field = remember { FocusRequester() }
     val focus = LocalFocusManager.current
 
@@ -70,11 +74,13 @@ fun SearchScreen(vm: AppViewModel) {
         lib.loadMovies()
         lib.loadSeries()
         if (vm.searchQuery.isBlank()) { delay(120); runCatching { field.requestFocus() } }
+        else if (returnKey != null) { delay(150); runCatching { back.requestFocus() } }
     }
     // Search as you type, after a short pause.
     LaunchedEffect(vm.searchQuery, lib.movies, lib.series, vm.guide) {
         delay(250)
         results = vm.search(vm.searchQuery)
+        vm.searchResultsCache = results
     }
     BackHandler { vm.goHome() }
 
@@ -113,7 +119,9 @@ fun SearchScreen(vm: AppViewModel) {
             if (results.channels.isNotEmpty()) SearchSection("Channels", results.channels.size) {
                 items(results.channels, key = { it.uid }) { ch ->
                     val current = vm.programmesFor(ch).nowAndNext(now).first
-                    FocusTile(onClick = { vm.play(ch, from = Screen.Search) }, onLongClick = { vm.toggleFavourite(ch) }, corner = 12.dp, focusedScale = 1.05f) {
+                    val key = "c" + ch.uid
+                    FocusTile(onClick = { picked(key); vm.play(ch, from = Screen.Search) }, onLongClick = { vm.toggleFavourite(ch) }, corner = 12.dp, focusedScale = 1.05f,
+                        modifier = if (key == returnKey) Modifier.focusRequester(back) else Modifier) {
                         Row(Modifier.width(250.dp).padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             ChannelLogo(ch, 40)
                             Column(Modifier.weight(1f)) {
@@ -129,7 +137,9 @@ fun SearchScreen(vm: AppViewModel) {
             if (results.programmes.isNotEmpty()) SearchSection("On TV", results.programmes.size) {
                 items(results.programmes, key = { it.first.streamId + it.second.start }) { (ch, p) ->
                     val on = p.isOn(now)
-                    FocusTile(onClick = { vm.play(ch, from = Screen.Search) }, corner = 12.dp, focusedScale = 1.05f) {
+                    val key = "p" + ch.streamId + p.start
+                    FocusTile(onClick = { picked(key); vm.play(ch, from = Screen.Search) }, corner = 12.dp, focusedScale = 1.05f,
+                        modifier = if (key == returnKey) Modifier.focusRequester(back) else Modifier) {
                         Column(Modifier.width(270.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 if (on) "ON NOW  ·  until ${formatTime(p.end)}" else searchDay.format(Date(p.start)).uppercase(),
@@ -145,13 +155,19 @@ fun SearchScreen(vm: AppViewModel) {
 
             if (results.movies.isNotEmpty()) SearchSection("Movies", results.movies.size) {
                 items(results.movies, key = { (it.subId ?: "") + it.id }) { m ->
-                    SearchPoster(m.name, m.poster, m.subId?.let { vm.subscriptionName(it) }) { lib.showMovie(m); vm.navigate(Screen.MovieDetails) }
+                    val key = "m" + (m.subId ?: "") + m.id
+                    SearchPoster(m.name, m.poster, m.subId?.let { vm.subscriptionName(it) }, if (key == returnKey) Modifier.focusRequester(back) else Modifier) {
+                        picked(key); vm.openMovie(m, Screen.Search)
+                    }
                 }
             }
 
             if (results.series.isNotEmpty()) SearchSection("Series", results.series.size) {
                 items(results.series, key = { (it.subId ?: "") + it.id }) { s ->
-                    SearchPoster(s.name, s.cover, s.subId?.let { vm.subscriptionName(it) }) { lib.showSeries(s); vm.navigate(Screen.SeriesDetails) }
+                    val key = "s" + (s.subId ?: "") + s.id
+                    SearchPoster(s.name, s.cover, s.subId?.let { vm.subscriptionName(it) }, if (key == returnKey) Modifier.focusRequester(back) else Modifier) {
+                        picked(key); vm.openSeries(s, Screen.Search)
+                    }
                 }
             }
         }
@@ -167,9 +183,9 @@ private fun SearchSection(title: String, count: Int, content: androidx.compose.f
 }
 
 @Composable
-private fun SearchPoster(title: String, image: String?, from: String?, onClick: () -> Unit) {
+private fun SearchPoster(title: String, image: String?, from: String?, extra: Modifier = Modifier, onClick: () -> Unit) {
     Column(Modifier.width(112.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        FocusTile(onClick = onClick, corner = 10.dp, focusedScale = 1.06f, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+        FocusTile(onClick = onClick, corner = 10.dp, focusedScale = 1.06f, modifier = extra.fillMaxWidth().aspectRatio(2f / 3f)) {
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(Palette.Card)) {
                 Text(title, color = Palette.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 4, modifier = Modifier.align(Alignment.Center).padding(8.dp))
                 if (image != null) AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
