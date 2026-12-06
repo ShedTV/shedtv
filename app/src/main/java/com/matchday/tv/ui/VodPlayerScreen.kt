@@ -78,6 +78,7 @@ fun VodPlayerScreen(vm: AppViewModel) {
     val activity = context as Activity
     var item by remember { mutableStateOf(lib.playing) }
     val current = item ?: run { vm.closePlayer(); return }
+    LaunchedEffect(current.id) { vm.useAudioSync(if (current.kind == "episode" && current.parentId != null) "series:" + current.parentId else "movie:" + current.id) }
 
     var showOverlay by remember { mutableStateOf(true) }
     var overlayNonce by remember { mutableIntStateOf(0) }
@@ -95,7 +96,7 @@ fun VodPlayerScreen(vm: AppViewModel) {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(30_000)
-        ExoPlayer.Builder(context)
+        ExoPlayer.Builder(context, com.matchday.tv.player.SyncRenderersFactory(context))
             .setMediaSourceFactory(DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(context, http)))
             .build()
             .apply {

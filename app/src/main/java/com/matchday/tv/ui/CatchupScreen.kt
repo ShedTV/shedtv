@@ -83,6 +83,7 @@ fun CatchupScreen(vm: AppViewModel) {
     val context = LocalContext.current
     val activity = context as Activity
     val sources = remember(req) { vm.catchupSources(req.channel).ifEmpty { listOf(req.channel) } }
+    LaunchedEffect(req.channel.uid) { vm.useAudioSync(vm.syncKeyFor(req.channel)) }
     var srcIndex by remember { mutableIntStateOf(0) }
     var style by remember { mutableIntStateOf(workingStyle[sources[0].subId] ?: 0) }
     var fails by remember { mutableIntStateOf(0) }
@@ -108,7 +109,7 @@ fun CatchupScreen(vm: AppViewModel) {
             DefaultHttpDataSource.Factory().setUserAgent(agent[0]).setAllowCrossProtocolRedirects(true)
                 .setConnectTimeoutMs(12_000).setReadTimeoutMs(15_000).createDataSource()
         }
-        ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(factory)).build().apply {
+        ExoPlayer.Builder(context, com.matchday.tv.player.SyncRenderersFactory(context)).setMediaSourceFactory(DefaultMediaSourceFactory(factory)).build().apply {
             playWhenReady = true
             videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
         }

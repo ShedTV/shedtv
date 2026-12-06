@@ -145,6 +145,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Remembered here so Settings stays on the same section when the look changes. */
     var settingsTab by mutableStateOf(0)
 
+    /** Audio sync, remembered per channel, film or series. */
+    private var audioSyncMap by mutableStateOf(prefs.audioSync)
+    /** What's playing now, for audio sync ("ch:…", "movie:…", "series:…", "rec:…"). */
+    var audioSyncKey: String? by mutableStateOf(null)
+        private set
+    val audioSyncMs: Int get() = audioSyncKey?.let { audioSyncMap[it] } ?: 0
+    fun syncKeyFor(ch: Channel) = "ch:" + (ch.subId ?: activeSubscription?.id ?: "") + ":" + ch.streamId
+    /** Call when playback of something starts: applies its remembered offset. */
+    fun useAudioSync(key: String) {
+        audioSyncKey = key
+        com.matchday.tv.player.AudioSync.offsetUs = (audioSyncMap[key] ?: 0) * 1000L
+    }
+    fun setAudioSync(ms: Int) {
+        val key = audioSyncKey ?: return
+        val v = ms.coerceIn(-com.matchday.tv.player.AudioSync.MAX_MS, com.matchday.tv.player.AudioSync.MAX_MS)
+        audioSyncMap = audioSyncMap + (key to v)
+        prefs.audioSync = audioSyncMap
+        com.matchday.tv.player.AudioSync.offsetUs = v * 1000L
+    }
+
     /** Automatic updates (Settings → About). */
     var autoUpdate by mutableStateOf(prefs.autoUpdate)
         private set

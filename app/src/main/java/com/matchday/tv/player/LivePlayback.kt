@@ -55,7 +55,7 @@ class LivePlayback(private val context: Context) {
             // Start quickly, but hold a healthy buffer once running.
             .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
             .build()
-        ExoPlayer.Builder(context)
+        ExoPlayer.Builder(context, SyncRenderersFactory(context))
             .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
             .setLoadControl(loadControl)
             .build()

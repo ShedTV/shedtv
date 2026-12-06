@@ -20,6 +20,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.tv.material3.LocalContentColor
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -180,6 +191,11 @@ fun TrackMenu(vm: AppViewModel, player: Player, onLastChannel: (() -> Unit)?, re
             }
         }
 
+        if (vm.audioSyncKey != null) {
+            Section("AUDIO SYNC")
+            AudioSyncRow(vm, firstMod())
+        }
+
         Section("AUDIO")
         val audioTracks = audio.sumOf { g -> (0 until g.length).count { g.isTrackSupported(it) } }
         if (audioTracks <= 1) {
@@ -217,5 +233,45 @@ private fun MenuItem(label: String, selected: Boolean, modifier: Modifier, onCli
             (if (selected) "✓  " else "     ") + label, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
         )
+    }
+}
+
+/**
+ * Audio sync: Left/Right (or − and + on a touch screen) in 50 ms steps, OK resets. Remembered for this
+ * channel, film or series.
+ */
+@Composable
+private fun AudioSyncRow(vm: AppViewModel, modifier: Modifier) {
+    val ms = vm.audioSyncMs
+    val step = com.matchday.tv.player.AudioSync.STEP_MS
+    val label = when {
+        ms == 0 -> "In sync (0 ms)"
+        ms > 0 -> "Sound later +$ms ms"
+        else -> "Sound earlier $ms ms"
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FocusTile(
+            onClick = { vm.setAudioSync(0) }, selected = ms != 0, corner = 10.dp, focusedScale = 1.03f,
+            modifier = modifier.weight(1f).onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (e.key.nativeKeyCode) {
+                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { vm.setAudioSync(ms - step); true }
+                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { vm.setAudioSync(ms + step); true }
+                    else -> false
+                }
+            },
+        ) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                Text("◀  $label  ▶", fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                Text(if (ms == 0) "Left: sound earlier · Right: sound later" else "OK resets · remembered for this one",
+                    fontSize = 11.sp, color = LocalContentColor.current.copy(alpha = 0.65f))
+            }
+        }
+        if (hasTouchScreen()) {
+            listOf("−" to -step, "+" to step).forEach { (t, d) ->
+                Box(Modifier.size(40.dp).background(Palette.Accent.copy(alpha = 0.18f), RoundedCornerShape(8.dp)).touchTap({ vm.setAudioSync(ms + d) }),
+                    contentAlignment = Alignment.Center) { Text(t, color = Palette.Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+            }
+        }
     }
 }

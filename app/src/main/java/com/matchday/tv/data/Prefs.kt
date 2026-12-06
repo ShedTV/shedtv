@@ -218,6 +218,14 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("stay50Hz", false)
         set(value) = sp.edit().putBoolean("stay50Hz", value).apply()
 
+    /** Audio sync offsets in ms, per channel / film / series ("key=ms" per line). */
+    var audioSync: Map<String, Int>
+        get() = sp.getString("audioSync", "").orEmpty().lines().mapNotNull { l ->
+            val k = l.substringBeforeLast('=', ""); val v = l.substringAfterLast('=').toIntOrNull()
+            if (k.isEmpty() || v == null) null else k to v
+        }.toMap()
+        set(value) = sp.edit().putString("audioSync", value.filterValues { it != 0 }.entries.joinToString("\n") { "${it.key}=${it.value}" }).apply()
+
     /** Download new builds in the background and offer to install them. On unless turned off. */
     var autoUpdate: Boolean
         get() = sp.getBoolean("autoUpdate", true)

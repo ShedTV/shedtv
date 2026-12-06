@@ -82,6 +82,7 @@ fun PlayerScreen(vm: AppViewModel) {
     val context = LocalContext.current
     val activity = context as Activity
     val channel = vm.currentChannel ?: run { vm.closePlayer(); return }
+    LaunchedEffect(channel.uid) { vm.useAudioSync(vm.syncKeyFor(channel)) }
 
     var showOverlay by remember { mutableStateOf(true) }
     var overlayNonce by remember { mutableIntStateOf(0) }

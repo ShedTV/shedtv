@@ -151,6 +151,7 @@ fun RecordingPlayerScreen(vm: AppViewModel) {
     val context = LocalContext.current
     val id = vm.playingRecordingId ?: run { vm.navigate(Screen.Recordings); return }
     val rec = RecorderManager.recordings.firstOrNull { it.id == id } ?: run { vm.navigate(Screen.Recordings); return }
+    LaunchedEffect(rec.channel) { vm.useAudioSync("rec:" + rec.channel) }
     val focus = remember { FocusRequester() }
     var showOverlay by remember { mutableStateOf(true) }
     var nonce by remember { mutableIntStateOf(0) }
@@ -159,7 +160,7 @@ fun RecordingPlayerScreen(vm: AppViewModel) {
     var menuOpen by remember { mutableStateOf(false) }
 
     val player = remember {
-        ExoPlayer.Builder(context)
+        ExoPlayer.Builder(context, com.matchday.tv.player.SyncRenderersFactory(context))
             .setMediaSourceFactory(DefaultMediaSourceFactory(androidx.media3.datasource.DataSource.Factory { RecordingDataSource() }))
             .build().apply { playWhenReady = true }
     }
