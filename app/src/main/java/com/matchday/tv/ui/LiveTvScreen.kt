@@ -92,7 +92,7 @@ fun LiveTvScreen(vm: AppViewModel) {
         else vm.goHome()
     }
     Box(Modifier.fillMaxSize()) {
-    Row(Modifier.fillMaxSize().background(Palette.Background)) {
+    Row(Modifier.fillMaxSize().screenBackground()) {
     NavRail(vm, com.matchday.tv.Screen.Live)
     Row(
         Modifier

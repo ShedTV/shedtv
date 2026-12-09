@@ -95,7 +95,7 @@ fun RecordingsScreen(vm: AppViewModel) {
     BackHandler { vm.goHome() }
     val list = RecorderManager.recordings
 
-    Row(Modifier.fillMaxSize().background(Palette.Background)) {
+    Row(Modifier.fillMaxSize().screenBackground()) {
         NavRail(vm, Screen.Recordings)
         Column(Modifier.fillMaxSize().padding(start = 28.dp, end = 32.dp, top = 24.dp)) {
             Text("RECORDINGS", color = Palette.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = DisplayFamily, letterSpacing = 1.sp)

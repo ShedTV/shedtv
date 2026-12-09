@@ -84,7 +84,7 @@ fun SearchScreen(vm: AppViewModel) {
     }
     BackHandler { vm.goHome() }
 
-    Row(Modifier.fillMaxSize().background(Palette.Background)) {
+    Row(Modifier.fillMaxSize().screenBackground()) {
         NavRail(vm, Screen.Search)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 36.dp, top = 24.dp, bottom = 40.dp),

@@ -208,7 +208,7 @@ fun GuideScreen(vm: AppViewModel) {
             } else false
         },
     ) {
-    Row(Modifier.fillMaxSize().background(Palette.Background)) {
+    Row(Modifier.fillMaxSize().screenBackground()) {
         NavRail(vm, Screen.Guide)
         // Categories: moving onto one shows it in the grid; OK or Right goes into the grid.
         androidx.compose.animation.AnimatedVisibility(

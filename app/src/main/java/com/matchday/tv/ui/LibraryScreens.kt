@@ -132,7 +132,7 @@ private fun BrowseLayout(
     }
     BackHandler { vm.goHome() }
 
-    Row(Modifier.fillMaxSize().background(Palette.Background)) {
+    Row(Modifier.fillMaxSize().screenBackground()) {
         NavRail(vm, current)
         Row(
             Modifier.fillMaxSize().padding(start = 20.dp, top = 28.dp, end = 24.dp),

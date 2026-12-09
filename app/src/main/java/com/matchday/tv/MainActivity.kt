@@ -89,11 +89,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         hideSystemBars()
+        // Get the shed wall ready off the main thread, so the start-up screen shows it straight away.
+        Thread { com.matchday.tv.ui.ShedWall.get(applicationContext) }.start()
         setContent {
             val vm: AppViewModel = viewModel()
             LaunchedEffect(vm.exitRequested) { if (vm.exitRequested) { vm.exitRequested = false; finish() } }
             // Rebuild everything when contrast or colour changes, so every screen picks it up.
-            androidx.compose.runtime.key(vm.highContrast, vm.accent, vm.guideRows) {
+            androidx.compose.runtime.key(vm.highContrast, vm.accent, vm.theme, vm.guideRows) {
                 val d = androidx.compose.ui.platform.LocalDensity.current
                 androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * vm.textScale),

@@ -95,7 +95,7 @@ fun ReceiveSetupScreen(vm: AppViewModel) {
     val ip = remember(port) { SetupTransfer.localAddress(context) }
     val link = if (ip != null && port > 0) "http://$ip:$port/?k=$code" else null
 
-    Column(Modifier.fillMaxSize().background(Palette.Background).padding(horizontal = 56.dp, vertical = 36.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxSize().screenBackground().padding(horizontal = 56.dp, vertical = 36.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("COPY A SETUP TO THIS DEVICE", color = Palette.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = DisplayFamily, letterSpacing = 1.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -144,7 +144,7 @@ fun SendSetupScreen(vm: AppViewModel) {
     }
 
     Column(
-        Modifier.fillMaxSize().background(Palette.Background).verticalScroll(rememberScrollState()).padding(horizontal = 56.dp, vertical = 36.dp),
+        Modifier.fillMaxSize().screenBackground().verticalScroll(rememberScrollState()).padding(horizontal = 56.dp, vertical = 36.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("SEND MY SETUP", color = Palette.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = DisplayFamily, letterSpacing = 1.sp)

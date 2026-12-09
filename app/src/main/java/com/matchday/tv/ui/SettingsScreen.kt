@@ -93,7 +93,7 @@ fun SettingsScreen(vm: AppViewModel) {
     val slimTabs = wide && inContent
 
     androidx.compose.runtime.CompositionLocalProvider(LocalSettingsUi provides ui) {
-        Row(Modifier.fillMaxSize().background(Palette.Background)) {
+        Row(Modifier.fillMaxSize().screenBackground()) {
             NavRail(vm, Screen.Settings)
             Column(
                 Modifier.enterAt(tabFocus).width(if (slimTabs) 64.dp else 230.dp).fillMaxHeight().verticalScroll(rememberScrollState())
@@ -655,6 +655,13 @@ private fun LockSettings(vm: AppViewModel) {
 
 @Composable
 private fun DisplaySettings(vm: AppViewModel) {
+    ChoiceRow(
+        "Theme",
+        "Standard is the plain dark look. Shed puts real shed-wall wood panelling behind the menus. Video is never affected. Press OK to switch.",
+        "No effect on speed: the wood is one still picture, loaded once.",
+        options = listOf("standard" to "Standard", "shed" to "Shed"), current = vm.theme,
+    ) { vm.chooseTheme(it) }
+
     ChoiceRow(
         "Text size",
         "How big the writing in ShedTV is. Small fits more on screen (handy on phones); Large and Extra large are easier to read from the sofa.",

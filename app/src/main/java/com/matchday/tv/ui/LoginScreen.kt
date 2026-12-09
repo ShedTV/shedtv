@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -89,7 +90,7 @@ fun LoginScreen(
     androidx.compose.foundation.layout.FlowRow(
         Modifier
             .fillMaxSize()
-            .background(Palette.Background)
+            .screenBackground()
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = if (narrow) 20.dp else 64.dp, vertical = if (narrow) 24.dp else 48.dp),
@@ -276,11 +277,17 @@ private fun openTextEntry(
 
 @Composable
 fun LoadingScreen(message: String) {
-    Box(Modifier.fillMaxSize().background(Palette.Background), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            ShedMark(72.dp)
-            ShedTvWordmark(32)
-            Text(message, color = Palette.TextMuted, fontSize = 18.sp)
+    // The start-up screen always shows the shed wall, whichever theme is chosen.
+    Box(Modifier.fillMaxSize().screenBackground(always = true), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.background(Color(0xCC120C07), androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                .padding(horizontal = 56.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            ShedMark(120.dp)
+            ShedTvWordmark(40)
+            Text(message, color = Color(0xFFE6D8C2), fontSize = 18.sp)
         }
     }
 }

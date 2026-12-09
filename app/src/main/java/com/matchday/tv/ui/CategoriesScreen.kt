@@ -68,7 +68,7 @@ fun CategoriesScreen(vm: AppViewModel) {
     val shown = if (words.isEmpty()) all else all.filter { c -> words.all { c.name.lowercase().contains(it) } }
     val hidden = vm.hiddenCategories
 
-    Column(Modifier.fillMaxSize().background(Palette.Background).padding(start = 40.dp, end = 32.dp, top = 24.dp)) {
+    Column(Modifier.fillMaxSize().screenBackground().padding(start = 40.dp, end = 32.dp, top = 24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column {
                 Text("MANAGE CATEGORIES", color = Palette.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = DisplayFamily, letterSpacing = 1.sp)

@@ -57,7 +57,7 @@ fun DownloadsScreen(vm: AppViewModel) {
             .thenBy { it.parentId ?: it.id }.thenBy { it.season }.thenBy { it.episode },
     )
 
-    Row(Modifier.fillMaxSize().background(Palette.Background)) {
+    Row(Modifier.fillMaxSize().screenBackground()) {
         if (!vm.offline) NavRail(vm, Screen.Downloads)
         Column(Modifier.fillMaxSize().padding(start = 28.dp, end = 32.dp, top = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {

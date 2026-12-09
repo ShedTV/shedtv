@@ -138,6 +138,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var accent by mutableStateOf(prefs.accent)
         private set
+    var theme by mutableStateOf(prefs.theme)
+        private set
     var guideRows by mutableStateOf(prefs.guideRows)
         private set
     var okAction by mutableStateOf(prefs.okAction)
@@ -192,10 +194,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         com.matchday.tv.ui.Palette.highContrast = prefs.highContrast
         com.matchday.tv.ui.Palette.accentArgb = prefs.accent
+        com.matchday.tv.ui.Palette.shed = prefs.theme == "shed"
     }
 
     fun chooseTextScale(v: Float) { textScale = v; prefs.textScale = v }
     fun turnHighContrast(on: Boolean) { com.matchday.tv.ui.Palette.highContrast = on; highContrast = on; prefs.highContrast = on }
+    fun chooseTheme(v: String) { com.matchday.tv.ui.Palette.shed = v == "shed"; theme = v; prefs.theme = v }
     fun chooseAccent(v: Long) { com.matchday.tv.ui.Palette.accentArgb = v; accent = v; prefs.accent = v }
     fun chooseGuideRows(v: String) { guideRows = v; prefs.guideRows = v }
     fun chooseOkAction(v: String) { okAction = v; prefs.okAction = v }

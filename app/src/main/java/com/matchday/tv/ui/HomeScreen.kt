@@ -80,7 +80,7 @@ fun HomeScreen(vm: AppViewModel) {
     var firstUsed = false
     fun firstMod(): Modifier = if (!firstUsed) { firstUsed = true; Modifier.focusRequester(first) } else Modifier
 
-    Row(Modifier.fillMaxSize().background(Palette.Background)) {
+    Row(Modifier.fillMaxSize().screenBackground()) {
         NavRail(vm, Screen.Home)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 22.dp, top = 24.dp, bottom = 40.dp),
@@ -234,7 +234,7 @@ fun WatchlistScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { delay(120); runCatching { first.requestFocus() } }
     androidx.activity.compose.BackHandler { if (adding.value) adding.value = false else vm.navigate(Screen.Home) }
 
-    Row(Modifier.fillMaxSize().background(Palette.Background)) {
+    Row(Modifier.fillMaxSize().screenBackground()) {
         NavRail(vm, Screen.Home)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 28.dp, end = 32.dp, top = 24.dp, bottom = 48.dp),

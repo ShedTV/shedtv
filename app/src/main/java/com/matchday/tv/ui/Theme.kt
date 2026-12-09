@@ -12,6 +12,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import com.matchday.tv.R
@@ -62,13 +64,16 @@ object Palette {
     /** Set from Settings → Display; the UI is rebuilt when these change. */
     @Volatile var highContrast = false
     @Volatile var accentArgb: Long = 0xFF44C470
+    /** Settings → Display → Theme: the shed-wall background. High contrast wins over it. */
+    @Volatile var shed = false
+    val shedOn get() = shed && !highContrast
 
     val Background get() = if (highContrast) Color(0xFF000000) else Color(0xFF07090C)
-    val Card get() = if (highContrast) Color(0xFF1B232C) else Color(0xFF10151B)
-    val CardRaised get() = if (highContrast) Color(0xFF26313D) else Color(0xFF16202A)
+    val Card get() = if (highContrast) Color(0xFF1B232C) else if (shed) Color(0xFF1E150D) else Color(0xFF10151B)
+    val CardRaised get() = if (highContrast) Color(0xFF26313D) else if (shed) Color(0xFF2B1E12) else Color(0xFF16202A)
     val Text get() = if (highContrast) Color(0xFFFFFFFF) else Color(0xFFF2F5F8)
-    val TextSoft get() = if (highContrast) Color(0xFFF2F5F8) else Color(0xFFC9D3DE)
-    val TextMuted get() = if (highContrast) Color(0xFFD3DCE5) else Color(0xFF8C9AAB)
+    val TextSoft get() = if (highContrast) Color(0xFFF2F5F8) else if (shed) Color(0xFFE6D8C2) else Color(0xFFC9D3DE)
+    val TextMuted get() = if (highContrast) Color(0xFFD3DCE5) else if (shed) Color(0xFFC2AE90) else Color(0xFF8C9AAB)
     val Accent get() = Color(accentArgb)
     val Live = Color(0xFFFF3B3B)
     val Divider get() = if (highContrast) Color(0x66FFFFFF) else Color(0x1FFFFFFF)
@@ -414,4 +419,47 @@ fun SubscriptionPicker(vm: com.matchday.tv.AppViewModel, here: com.matchday.tv.S
             }
         }
     }
+}
+
+
+/**
+ * The shed wall: one strip of real overlap boarding (batten to batten), repeated across the screen.
+ * Decoded once, as RGB_565 (about 1.5 MB), and drawn as a still picture behind the menus, so
+ * scrolling costs the same as the plain background. Never drawn behind video.
+ */
+object ShedWall {
+    @Volatile private var bitmap: androidx.compose.ui.graphics.ImageBitmap? = null
+
+    fun get(context: android.content.Context): androidx.compose.ui.graphics.ImageBitmap? = bitmap ?: runCatching {
+        val o = android.graphics.BitmapFactory.Options().apply {
+            inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+            inScaled = false
+        }
+        android.graphics.BitmapFactory.decodeResource(context.resources, R.drawable.shed_wall, o)?.asImageBitmap()
+    }.getOrNull().also { bitmap = it }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawShedWall(img: androidx.compose.ui.graphics.ImageBitmap) {
+    val h = size.height.toInt().coerceAtLeast(1)
+    val w = (img.width * (size.height / img.height)).toInt().coerceAtLeast(1)
+    var x = 0
+    while (x < size.width) {
+        drawImage(
+            img,
+            srcSize = androidx.compose.ui.unit.IntSize(img.width, img.height),
+            dstOffset = androidx.compose.ui.unit.IntOffset(x, 0),
+            dstSize = androidx.compose.ui.unit.IntSize(w, h),
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+        )
+        x += w
+    }
+}
+
+/** A full screen's background: the plain dark colour, or the shed wall with the Shed theme (or [always], for the start-up screen). */
+@Composable
+fun Modifier.screenBackground(always: Boolean = false): Modifier {
+    val plain = this.background(Palette.Background)
+    if (!(Palette.shedOn || (always && !Palette.highContrast))) return plain
+    val img = ShedWall.get(androidx.compose.ui.platform.LocalContext.current) ?: return plain
+    return plain.drawBehind { drawShedWall(img) }
 }

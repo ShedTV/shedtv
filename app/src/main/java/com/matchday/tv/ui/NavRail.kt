@@ -132,7 +132,7 @@ fun NavRail(vm: AppViewModel, current: Screen) {
 @Composable
 fun ComingSoonScreen(vm: AppViewModel, current: Screen, title: String, body: String) {
     androidx.activity.compose.BackHandler { vm.goHome() }
-    androidx.compose.foundation.layout.Row(Modifier.fillMaxSize().background(Palette.Background)) {
+    androidx.compose.foundation.layout.Row(Modifier.fillMaxSize().screenBackground()) {
         NavRail(vm, current)
         Column(
             Modifier.fillMaxSize().padding(48.dp),

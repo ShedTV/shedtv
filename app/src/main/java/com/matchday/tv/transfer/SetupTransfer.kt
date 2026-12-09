@@ -58,7 +58,7 @@ object SetupTransfer {
     private const val PREFS = "matchday"
     private val settingsKeys = setOf(
         "accent", "animations", "clock", "downloadWifiOnly", "guideRows", "highContrast", "liveRewind", "menuHidden", "menuOrder",
-        "mergeQualities", "okAction", "preview", "recording", "startScreen", "stay50Hz", "subtitleLanguage", "subtitles", "textScale", "useBackups",
+        "mergeQualities", "okAction", "preview", "recording", "startScreen", "stay50Hz", "subtitleLanguage", "subtitles", "textScale", "theme", "useBackups",
     )
 
     private fun partOf(key: String): SetupPart? = when {

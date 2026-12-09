@@ -120,6 +120,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("highContrast", false)
         set(value) = sp.edit().putBoolean("highContrast", value).apply()
 
+    /** "standard" or "shed" (the shed-wall background). */
+    var theme: String
+        get() = sp.getString("theme", "standard") ?: "standard"
+        set(value) = sp.edit().putString("theme", value).apply()
+
     var accent: Long
         get() = sp.getLong("accent", 0xFF44C470)
         set(value) = sp.edit().putLong("accent", value).apply()
