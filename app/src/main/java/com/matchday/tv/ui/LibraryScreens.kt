@@ -352,6 +352,8 @@ fun SeriesDetailsScreen(vm: AppViewModel) {
     val historyVersion = lib.historyVersion
     val watched = remember(historyVersion, show.id) { lib.history().filter { it.parentId == lib.historyId(show.subId, show.id) }.associateBy { it.id } }
     val lastWatched = remember(historyVersion, show.id) { lib.history().firstOrNull { it.kind == "episode" && it.parentId == lib.historyId(show.subId, show.id) } }
+    // Carry on where you left off: the same episode part way through, or the next one after a finished episode.
+    val next = if (lastWatched != null && info != null) lib.nextUp(show, seasons, lastWatched) else null
     val firstFocus = remember { FocusRequester() }
     var focusedOnce by remember(show.id) { mutableStateOf(false) }
     LaunchedEffect(info) {
@@ -378,12 +380,14 @@ fun SeriesDetailsScreen(vm: AppViewModel) {
             }
             lib.detailStatus?.let { Text(it, color = Palette.TextMuted, fontSize = 14.sp) }
 
-            if (lastWatched != null && info != null) {
-                val (season, list) = seasons.entries.firstOrNull { (_, eps) -> eps.any { lib.historyId(show.subId, it.id) == lastWatched.id } }?.toPair() ?: (null to null)
-                if (season != null && list != null) {
-                    val idx = list.indexOfFirst { lib.historyId(show.subId, it.id) == lastWatched.id }
-                    ActionButton("▶  Continue ${lastWatched.subtitle.substringBefore(" · ")} from ${fmtClock(lastWatched.position)}", primary = true,
-                        modifier = Modifier.padding(top = 4.dp).focusRequester(firstFocus)) {
+            if (next != null && lastWatched != null) {
+                val (season, idx) = next
+                val list = seasons[season].orEmpty()
+                val ep = list.getOrNull(idx)
+                if (ep != null) {
+                    val label = if (lastWatched.finished) "▶  Next: S$season E${ep.num}" + (ep.title.takeIf { it.isNotBlank() && !it.contains(show.name, true) }?.let { " · $it" } ?: "")
+                    else "▶  Continue ${lastWatched.subtitle.substringBefore(" · ")} from ${fmtClock(lastWatched.position)}"
+                    ActionButton(label, primary = true, modifier = Modifier.padding(top = 4.dp).focusRequester(firstFocus)) {
                         lib.episodePlayable(show, list, idx, fromStart = false)?.let { vm.playVod(it) }
                     }
                 }
@@ -422,7 +426,7 @@ fun SeriesDetailsScreen(vm: AppViewModel) {
                         onClick = { lib.episodePlayable(show, episodes, index, fromStart = false)?.let { vm.playVod(it) } },
                         onLongClick = { vm.downloadEpisodes(show, episodes, listOf(index)) },
                         corner = 12.dp, focusedScale = 1.02f,
-                        modifier = Modifier.width(720.dp).then(if (index == 0 && lastWatched == null) Modifier.focusRequester(firstFocus) else Modifier),
+                        modifier = Modifier.width(720.dp).then(if (index == 0 && next == null) Modifier.focusRequester(firstFocus) else Modifier),
                     ) {
                         Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Palette.CardRaised)) {
@@ -442,7 +446,7 @@ fun SeriesDetailsScreen(vm: AppViewModel) {
                                     dl.status == "failed" -> "⚠ Download failed"
                                     else -> "⬇ ${(dl.progress * 100).toInt()}%"
                                 }
-                                val sub = listOfNotNull(ep.duration.takeIf { it.isNotBlank() }, w?.let { "Resume at ${fmtClock(it.position)}" }, dlText).joinToString("  ·  ")
+                                val sub = listOfNotNull(ep.duration.takeIf { it.isNotBlank() }, w?.let { if (it.finished) "✓ Watched" else "Resume at ${fmtClock(it.position)}" }, dlText).joinToString("  ·  ")
                                 if (sub.isNotBlank()) Text(sub, fontSize = 12.sp, color = LocalContentColor.current.copy(alpha = 0.7f))
                                 if (ep.plot.isNotBlank()) Text(ep.plot, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = LocalContentColor.current.copy(alpha = 0.8f))
                             }

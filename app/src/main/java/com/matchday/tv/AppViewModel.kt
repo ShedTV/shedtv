@@ -128,7 +128,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val updater = Updater(app, viewModelScope)
 
     /** Movies and series. */
-    val library = Library(app, viewModelScope, { sub -> clientFor(sub) }, { sub -> agentFor(sub) }, { activeSubscription?.id ?: "none" })
+    val library = Library(app, viewModelScope, { sub -> clientFor(sub) }, { sub -> agentFor(sub) }, { activeSubscription?.id ?: "none" }).also { lib ->
+        lib.otherMovies = { if (!useBackups || kidsMode) emptySequence() else backups.values.toList().asSequence().flatMap { it.movies.asSequence() } }
+        lib.otherSeries = { if (!useBackups || kidsMode) emptySequence() else backups.values.toList().asSequence().flatMap { it.series.asSequence() } }
+    }
 
     // ---------- Other subscriptions, as backups ----------
 
@@ -1419,7 +1422,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Films and episodes you've started on the active subscription, newest first. */
     fun continueWatching(): List<com.matchday.tv.data.WatchEntry> {
         @Suppress("UNUSED_EXPRESSION") library.historyVersion
-        val list = library.history().filter { it.duration <= 0 || it.position < it.duration - 120_000 }
+        // A series stays here after you finish an episode, once per series, and opens on the next episode.
+        val list = library.history().filter { it.kind == "episode" || !it.finished }
+            .distinctBy { if (it.kind == "episode") "s:" + (it.parentId ?: it.id) else "m:" + it.id }
         if (!kidsMode) return list.take(15)
         val okMovies = library.shownMovies.map { library.historyId(it.subId, it.id) }.toSet()
         val okSeries = library.shownSeries.map { library.historyId(it.subId, it.id) }.toSet()
@@ -1429,10 +1434,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun resume(e: com.matchday.tv.data.WatchEntry) {
         if (e.kind == "movie") {
             val item = library.movies.firstOrNull { library.historyId(it.subId, it.id) == e.id }
+                ?: backups.values.toList().firstNotNullOfOrNull { b -> b.movies.firstOrNull { library.historyId(it.subId, it.id) == e.id } }
             if (item != null) { returnScreen = screen; openMovie(item, screen) }
             else { library.loadMovies(); flash = "Loading films… try again in a moment." }
         } else {
+            // A series found on another subscription (from Search) opens from that subscription.
             val show = library.series.firstOrNull { library.historyId(it.subId, it.id) == e.parentId }
+                ?: backups.values.toList().firstNotNullOfOrNull { b -> b.series.firstOrNull { library.historyId(it.subId, it.id) == e.parentId } }
             if (show != null) { returnScreen = screen; openSeries(show, screen) }
             else { library.loadSeries(); flash = "Loading series… try again in a moment." }
         }

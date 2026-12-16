@@ -34,6 +34,19 @@ class Library(
 ) {
     private val history = WatchHistory(app, subscriptionId)
 
+    /** Films and series from your other subscriptions, so ones you started from Search show in Continue watching. */
+    var otherMovies: () -> Sequence<VodItem> = { emptySequence() }
+    var otherSeries: () -> Sequence<SeriesItem> = { emptySequence() }
+
+    /** Look up history ids in a catalogue; the other subscriptions' lists are only walked when something there is wanted. */
+    private fun <T> pick(ids: List<String>, own: List<T>, other: () -> Sequence<T>, id: (T) -> String, sub: (T) -> String?): List<T> {
+        val byId = own.associateBy(id)
+        val elsewhere = ids.filter { it !in byId && ':' in it }.toHashSet()
+        val found = if (elsewhere.isEmpty()) emptyMap()
+        else other().filter { sub(it) != null && historyId(sub(it), id(it)) in elsewhere }.associateBy { historyId(sub(it), id(it)) }
+        return ids.mapNotNull { byId[it] ?: found[it] }
+    }
+
     /** Bumped whenever resume points change, so screens re-read them. */
     var historyVersion by mutableIntStateOf(0)
         private set
@@ -166,8 +179,7 @@ class Library(
 
     fun moviesIn(categoryId: String): List<VodItem> = when (categoryId) {
         CAT_CONTINUE -> {
-            val byId = shownMovies.associateBy { it.id }
-            history().filter { it.kind == "movie" }.mapNotNull { byId[it.id] }
+            pick(history().filter { it.kind == "movie" }.map { it.id }, shownMovies, otherMovies, { it.id }, { it.subId })
         }
         CAT_RECENT -> shownMovies.sortedByDescending { it.added }.take(200)
         CAT_ALL_VOD -> shownMovies
@@ -176,8 +188,7 @@ class Library(
 
     fun seriesIn(categoryId: String): List<SeriesItem> = when (categoryId) {
         CAT_CONTINUE -> {
-            val byId = shownSeries.associateBy { it.id }
-            history().filter { it.kind == "episode" }.mapNotNull { it.parentId }.distinct().mapNotNull { byId[it] }
+            pick(history().filter { it.kind == "episode" }.mapNotNull { it.parentId }.distinct(), shownSeries, otherSeries, { it.id }, { it.subId })
         }
         CAT_RECENT -> shownSeries.sortedByDescending { it.updated }.take(200)
         CAT_ALL_VOD -> shownSeries
@@ -210,13 +221,31 @@ class Library(
                 seriesInfo = info
                 // Open on the season of the last episode watched, else the first.
                 val last = history().firstOrNull { it.kind == "episode" && it.parentId == historyId(item.subId, item.id) }
-                val lastSeason = last?.let { h -> info.seasons.entries.firstOrNull { (_, eps) -> eps.any { historyId(item.subId, it.id) == h.id } }?.key }
+                val lastSeason = last?.let { h -> nextUp(item, info.seasons, h)?.first ?: info.seasons.entries.firstOrNull { (_, eps) -> eps.any { historyId(item.subId, it.id) == h.id } }?.key }
                 selectedSeason = lastSeason ?: info.seasons.keys.firstOrNull() ?: 1
                 detailStatus = if (info.seasons.isEmpty()) "No episodes available." else null
             } catch (e: Exception) {
                 detailStatus = "Couldn't load episodes (${e.message})."
             }
         }
+    }
+
+    /**
+     * Where to carry on in a series after [last]: the same episode if it was left part way, else the one after it
+     * (into the next season if need be). Season number and index in that season; null when there's nothing after it.
+     */
+    fun nextUp(show: SeriesItem, seasons: Map<Int, List<Episode>>, last: WatchEntry): Pair<Int, Int>? {
+        val keys = seasons.keys.sorted()
+        for ((k, s) in keys.withIndex()) {
+            val eps = seasons[s].orEmpty()
+            val i = eps.indexOfFirst { historyId(show.subId, it.id) == last.id }
+            if (i < 0) continue
+            if (!last.finished) return s to i
+            if (i + 1 < eps.size) return s to (i + 1)
+            val next = keys.drop(k + 1).firstOrNull { seasons[it].orEmpty().isNotEmpty() } ?: return null
+            return next to 0
+        }
+        return null
     }
 
     fun resumePoint(kind: String, id: String): WatchEntry? {
@@ -249,7 +278,7 @@ class Library(
             url = c.episodeUrl(ep.id, ep.ext), image = show.cover, parentId = historyId(show.subId, show.id), startAt = start,
         )
         val ep = episodes.getOrNull(index) ?: return null
-        val start = if (fromStart) 0 else history.get("episode", historyId(show.subId, ep.id))?.position ?: 0
+        val start = if (fromStart) 0 else history.get("episode", historyId(show.subId, ep.id))?.takeIf { !it.finished }?.position ?: 0
         return make(ep, start).copy(upNext = episodes.drop(index + 1).map { make(it, 0) })
     }
 
@@ -262,11 +291,18 @@ class Library(
         historyVersion++
     }
 
-    /** Called by the player as it goes; finished items drop out of Continue watching. */
+    /**
+     * Called by the player as it goes. A finished film drops out of Continue watching; a finished episode is
+     * remembered, so its series stays there and opens on the next episode.
+     */
     fun savePosition(p: Playable, position: Long, duration: Long) {
         if (duration <= 0) return
         val finished = position > duration * 0.95 || duration - position < 120_000
-        if (finished) {
+        if (finished && p.kind == "episode") {
+            history.saveFinishedEpisode(
+                WatchEntry(p.kind, p.id, p.title, p.subtitle, p.image, p.parentId, duration, duration, System.currentTimeMillis())
+            )
+        } else if (finished) {
             history.remove(p.kind, p.id)
         } else if (position > 30_000) {
             history.save(
