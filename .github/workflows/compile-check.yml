@@ -19,4 +19,5 @@ jobs:
           ./gradlew :app:compileDebugKotlin --stacktrace 2>&1 | tee build.log
       - name: Report compiler errors
         if: failure()
-        run: grep -E '^e: |^w: .*Rename|What went wrong' -A2 build.log | head -60 | while IFS= read -r l; do echo "::error::$l"; done
+        run: |
+          grep -E '^e: |What went wrong' -A2 build.log | head -60 | while IFS= read -r l; do echo "::error::$l"; done
