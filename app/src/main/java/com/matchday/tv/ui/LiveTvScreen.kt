@@ -89,9 +89,13 @@ fun LiveTvScreen(vm: AppViewModel) {
     // Hold OK on a category: rename it or manage categories.
     var catMenuFor by remember { mutableStateOf<com.matchday.tv.data.Category?>(null) }
     var renamingChannel by remember { mutableStateOf<Channel?>(null) }
+    // Moving a favourite: Up and Down move it, OK or Back puts it down.
+    var moving by remember { mutableStateOf<Channel?>(null) }
+    LaunchedEffect(vm.selectedCategoryId) { moving = null }
     var renamingCategory by remember { mutableStateOf<com.matchday.tv.data.Category?>(null) }
     androidx.activity.compose.BackHandler {
-        if (menuFor != null) { menuFor = null; runCatching { restoreFocus.requestFocus() } }
+        if (moving != null) { moving = null }
+        else if (menuFor != null) { menuFor = null; runCatching { restoreFocus.requestFocus() } }
         else if (catMenuFor != null) { catMenuFor = null; runCatching { selectedCat.requestFocus() } }
         else if (inChannels) { if (runCatching { selectedCat.requestFocus() }.isFailure) runCatching { firstCategory.requestFocus() } }
         else vm.goHome()
@@ -132,7 +136,14 @@ fun LiveTvScreen(vm: AppViewModel) {
                             .fillMaxWidth()
                             .then(if (index == 0) Modifier.focusRequester(firstCategory) else Modifier)
                             .then(if (selected) Modifier.focusRequester(selectedCat) else Modifier)
-                            .onFocusChanged { if (it.isFocused) vm.selectCategory(cat.id, fromFocus = true) },
+                            .onFocusChanged { if (it.isFocused) vm.selectCategory(cat.id, fromFocus = true) }
+                            // The remote's Menu button does what holding OK does.
+                            .onPreviewKeyEvent { e ->
+                                if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown || e.key.nativeKeyCode != android.view.KeyEvent.KEYCODE_MENU) return@onPreviewKeyEvent false
+                                if (vm.canRename(cat)) { vm.selectCategory(cat.id, fromFocus = true); catMenuFor = cat }
+                                else vm.navigate(com.matchday.tv.Screen.Categories)
+                                true
+                            },
                     ) {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
@@ -187,11 +198,39 @@ fun LiveTvScreen(vm: AppViewModel) {
                         vm = vm,
                         channel = ch,
                         favourite = vm.isFavourite(ch),
+                        moving = moving?.uid == ch.uid,
                         modifier = Modifier
                             .then(if (ch.uid == vm.lastFocusedChannelId) Modifier.focusRequester(restoreFocus) else Modifier)
                             // The list loops: down from the last channel goes to the first, up from the first to the last.
                             .onPreviewKeyEvent { e ->
-                                if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown || channels.size < 2) return@onPreviewKeyEvent false
+                                val down = e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown
+                                val code = e.key.nativeKeyCode
+                                // The remote's Menu button opens the channel menu, like holding OK.
+                                if (code == android.view.KeyEvent.KEYCODE_MENU) {
+                                    if (down) { moving = null; vm.lastFocusedChannelId = ch.uid; menuFor = ch }
+                                    return@onPreviewKeyEvent true
+                                }
+                                if (moving?.uid == ch.uid) {
+                                    // Every key is ours while moving, so OK can't also start the channel.
+                                    when (code) {
+                                        android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> if (down) {
+                                            vm.moveFavourite(ch, if (code == android.view.KeyEvent.KEYCODE_DPAD_UP) -1 else 1)
+                                            vm.lastFocusedChannelId = ch.uid
+                                            loopScope.launch {
+                                                delay(30)
+                                                val at = vm.visibleChannels.indexOfFirst { it.uid == ch.uid }
+                                                if (at >= 0 && at !in channelListState.layoutInfo.visibleItemsInfo.map { it.index }) channelListState.scrollToItem((at - 6).coerceAtLeast(0))
+                                                delay(30)
+                                                runCatching { restoreFocus.requestFocus() }
+                                            }
+                                        }
+                                        android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> if (!down) moving = null
+                                        android.view.KeyEvent.KEYCODE_BACK -> return@onPreviewKeyEvent false
+                                    }
+                                    // Left and right stay on the channel while moving.
+                                    return@onPreviewKeyEvent true
+                                }
+                                if (!down || channels.size < 2) return@onPreviewKeyEvent false
                                 val target = when {
                                     e.key.nativeKeyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN && i == channels.lastIndex -> 0
                                     e.key.nativeKeyCode == android.view.KeyEvent.KEYCODE_DPAD_UP && i == 0 -> channels.lastIndex
@@ -237,6 +276,9 @@ fun LiveTvScreen(vm: AppViewModel) {
                 subtitle = "Channel",
                 actions = buildList {
                     add(MenuAction(if (vm.isFavourite(ch)) "★  Remove from favourites" else "☆  Add to favourites") { vm.toggleFavourite(ch) })
+                    if (vm.selectedCategoryId == com.matchday.tv.CATEGORY_FAVOURITES && vm.isFavourite(ch) && channels.size > 1) {
+                        add(MenuAction("⇅  Move") { moving = ch })
+                    }
                     if (vm.canRename(ch)) {
                         add(MenuAction("✎  Rename channel") { renamingChannel = ch })
                         if (vm.isRenamed(ch)) add(MenuAction("↺  Reset to original name") { vm.resetChannelName(ch) })
@@ -292,6 +334,7 @@ private fun ChannelRow(
     vm: AppViewModel,
     channel: Channel,
     favourite: Boolean,
+    moving: Boolean = false,
     modifier: Modifier,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -327,14 +370,16 @@ private fun ChannelRow(
                 // A favourite from another subscription says which one it plays from.
                 val via = if (channel.subId != null && channel.subId != vm.activeSubscription?.id) vm.subscriptionName(channel.subId) else null
                 Text(
-                    listOfNotNull(via, onNow?.title?.takeIf { it.isNotBlank() }).joinToString("  ·  "),
+                    if (moving) "▲▼ to move  ·  OK when done"
+                    else listOfNotNull(via, onNow?.title?.takeIf { it.isNotBlank() }).joinToString("  ·  "),
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = LocalContentColor.current.copy(alpha = 0.65f),
                 )
             }
-            if (favourite) Text("★", fontSize = 15.sp, color = Palette.Accent)
+            if (moving) Text("⇅", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Palette.Accent)
+            else if (favourite) Text("★", fontSize = 15.sp, color = Palette.Accent)
         }
     }
 }
@@ -409,6 +454,6 @@ private fun ChannelDetails(channel: Channel?, vm: AppViewModel, modifier: Modifi
             Text(next.title, color = Palette.TextSoft, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.weight(1f))
-        Text("OK watch  ·  hold OK favourite", color = Palette.TextMuted, fontSize = 11.sp)
+        Text("OK watch  ·  hold OK or Menu for options", color = Palette.TextMuted, fontSize = 11.sp)
     }
 }

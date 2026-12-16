@@ -63,7 +63,7 @@ object SetupTransfer {
 
     private fun partOf(key: String): SetupPart? = when {
         key == "subscriptions" || key == "activeSubscription" -> SetupPart.Subscriptions
-        key.startsWith("favourites") || key.startsWith("hidden_") || key.startsWith("catOrder_") || key.startsWith("rename") -> SetupPart.Lists
+        key.startsWith("favourite") || key.startsWith("hidden_") || key.startsWith("catOrder_") || key.startsWith("rename") -> SetupPart.Lists
         key == "pin" || key == "lockAdult" || key.startsWith("locked_") || (key.startsWith("kids") && key != "kidsUsed") -> SetupPart.Lock
         key in settingsKeys -> SetupPart.Settings
         else -> null // device-specific (storage folders, last screen) stays put

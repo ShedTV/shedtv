@@ -849,14 +849,47 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val visibleChannels: List<Channel> by derivedStateOf { channelsInCategory(selectedCategoryId) }
 
     /** The channels a category shows, as the Live TV list would show them. */
-    fun channelsInCategory(id: String): List<Channel> = merge(
-        when (id) {
-            CATEGORY_ALL -> shownChannels
-            CATEGORY_FAVOURITES -> allChannels.filter { it.streamId in favourites } + favouritesElsewhere()
-            CATEGORY_CATCHUP -> catchupChannels
-            else -> allChannels.filter { it.categoryId == id }
-        }
-    )
+    fun channelsInCategory(id: String): List<Channel> = when (id) {
+        CATEGORY_FAVOURITES -> inFavouriteOrder(merge(allChannels.filter { it.streamId in favourites } + favouritesElsewhere()))
+        else -> merge(
+            when (id) {
+                CATEGORY_ALL -> shownChannels
+                CATEGORY_CATCHUP -> catchupChannels
+                else -> allChannels.filter { it.categoryId == id }
+            }
+        )
+    }
+
+    // ---------- Favourites in your own order ----------
+
+    /** Your order for Favourites, across every subscription. Favourites you haven't moved keep the provider's order, after the ones you have. */
+    private var favouriteOrder by mutableStateOf(prefs.favouriteOrder)
+
+    /** A favourite's place in [favouriteOrder]: its subscription and stream id. */
+    private fun favouriteKey(c: Channel): String = (c.subId ?: activeSubscription?.id ?: "") + ":" + c.streamId
+
+    /** Only ever sorts the favourites themselves, which are a short list. */
+    private fun inFavouriteOrder(list: List<Channel>): List<Channel> {
+        val order = favouriteOrder
+        if (order.isEmpty() || list.size < 2) return list
+        val pos = HashMap<String, Int>(order.size * 2).apply { order.forEachIndexed { i, k -> put(k, i) } }
+        return list.withIndex().sortedBy { (i, c) -> pos[favouriteKey(c)] ?: (order.size + i) }.map { it.value }
+    }
+
+    /** Move a channel up (-1) or down (+1) in Favourites. The list wraps at the ends like the remote does. */
+    fun moveFavourite(channel: Channel, delta: Int) {
+        val list = channelsInCategory(CATEGORY_FAVOURITES)
+        val from = list.indexOfFirst { it.uid == channel.uid }
+        if (from < 0 || list.size < 2) return
+        val to = (from + delta).mod(list.size)
+        val keys = list.map { favouriteKey(it) }.toMutableList()
+        keys.add(to, keys.removeAt(from))
+        // Keep the places of favourites not showing right now (a subscription still loading, or switched off).
+        val showing = keys.toHashSet()
+        val rest = favouriteOrder.filter { it !in showing }
+        favouriteOrder = keys + rest
+        prefs.favouriteOrder = favouriteOrder
+    }
 
     /**
      * Favourite channels from your other subscriptions, after this one's, in the order the subscriptions are listed.
@@ -1417,7 +1450,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     @Suppress("unused") private val _lockDoc = "Channels in locked categories stay out of lists, search and Home until unlocked."
-    fun favouriteChannels(): List<Channel> = (shownChannels.filter { it.streamId in favourites } + favouritesElsewhere()).take(30)
+    fun favouriteChannels(): List<Channel> = inFavouriteOrder(shownChannels.filter { it.streamId in favourites } + favouritesElsewhere()).take(30)
 
     /** Films and episodes you've started on the active subscription, newest first. */
     fun continueWatching(): List<com.matchday.tv.data.WatchEntry> {
