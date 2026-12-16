@@ -115,7 +115,7 @@ fun GuideScreen(vm: AppViewModel) {
         }
     }
     var row by remember(vm.selectedCategoryId) {
-        mutableIntStateOf(channels.indexOfFirst { it.streamId == vm.lastFocusedChannelId }.coerceAtLeast(0))
+        mutableIntStateOf(channels.indexOfFirst { it.uid == vm.lastFocusedChannelId }.coerceAtLeast(0))
     }
     var gridFocused by remember { mutableIntStateOf(0) }
     // Categories slide away while you're in the grid; Left at the start of "now" brings them back.
@@ -284,7 +284,7 @@ fun GuideScreen(vm: AppViewModel) {
                             if (okKey && e.type == KeyEventType.KeyUp) {
                                 if (okDown) {
                                     okDown = false
-                                    vm.lastFocusedChannelId = ch.streamId
+                                    vm.lastFocusedChannelId = ch.uid
                                     val past = cur.entry
                                     if (past != null && cur.end <= System.currentTimeMillis() && vm.canCatchUp(ch, past)) vm.playCatchup(ch, past, Screen.Guide)
                                     else vm.play(ch, from = Screen.Guide)
@@ -409,7 +409,7 @@ fun GuideScreen(vm: AppViewModel) {
                                 }
                             },
                         ) {
-                            itemsIndexed(channels, key = { _, c -> c.streamId }) { index, ch ->
+                            itemsIndexed(channels, key = { _, c -> c.uid }) { index, ch ->
                                 val shortEpg = vm.epg[ch.uid]
                                 val visible = remember(ch.streamId, vm.guide, shortEpg, windowStart, earliest) {
                                     rowBlocks(ch).filter { it.end > windowStart && it.start < windowEnd }
@@ -429,14 +429,14 @@ fun GuideScreen(vm: AppViewModel) {
                                         anchor = maxOf(b.start, windowStart)
                                         runCatching { gridFocus.requestFocus() }
                                         if (already) {
-                                            vm.lastFocusedChannelId = ch.streamId
+                                            vm.lastFocusedChannelId = ch.uid
                                             val e = b.entry
                                             if (e != null && b.end <= System.currentTimeMillis() && vm.canCatchUp(ch, e)) vm.playCatchup(ch, e, Screen.Guide)
                                             else vm.play(ch, from = Screen.Guide)
                                         }
                                     },
                                     onHoldBlock = { b -> row = index; anchor = maxOf(b.start, windowStart); menuFor = ch to b },
-                                    onTapChannel = { vm.lastFocusedChannelId = ch.streamId; vm.play(ch, from = Screen.Guide) },
+                                    onTapChannel = { vm.lastFocusedChannelId = ch.uid; vm.play(ch, from = Screen.Guide) },
                                 )
                             }
                         }
@@ -459,7 +459,7 @@ fun GuideScreen(vm: AppViewModel) {
             val actions = buildList {
                 vm.previewChannel()?.takeIf { it.uid != ch.uid }?.let { pc -> add(MenuAction("▶  Back to ${vm.channelLabel(pc)}") { vm.watchPreview() }) }
                 if (entry != null && vm.canCatchUp(ch, entry, t)) {
-                    add(MenuAction(if (entry.end > t) "⟲  Watch from the start" else "⟲  Watch") { vm.lastFocusedChannelId = ch.streamId; vm.playCatchup(ch, entry, Screen.Guide) })
+                    add(MenuAction(if (entry.end > t) "⟲  Watch from the start" else "⟲  Watch") { vm.lastFocusedChannelId = ch.uid; vm.playCatchup(ch, entry, Screen.Guide) })
                 }
                 if (vm.recordingEnabled) {
                     val active = vm.recordingFor(ch)

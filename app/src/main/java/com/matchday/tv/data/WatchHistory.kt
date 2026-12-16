@@ -43,6 +43,12 @@ class WatchHistory(context: Context, private val subscriptionId: () -> String) {
         write(list.take(MAX))
     }
 
+    /** Mark an episode as watched to the end. Only the newest finished episode of a series is kept, so the list stays short. */
+    fun saveFinishedEpisode(entry: WatchEntry) {
+        val list = listOf(entry) + all().filterNot { it.kind == entry.kind && (it.id == entry.id || (it.parentId == entry.parentId && it.finished)) }
+        write(list.take(MAX))
+    }
+
     fun remove(kind: String, id: String) = write(all().filterNot { it.kind == kind && it.id == id })
 
     private fun write(list: List<WatchEntry>) {

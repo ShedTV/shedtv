@@ -157,7 +157,7 @@ fun HomeScreen(vm: AppViewModel) {
                                 ChannelLogo(ch, 40)
                                 Column(Modifier.weight(1f)) {
                                     Text(vm.channelLabel(ch), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(prog?.title ?: "", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalContentColor.current.copy(alpha = 0.7f))
+                                    Text(listOfNotNull(ch.subId?.takeIf { it != vm.activeSubscription?.id }?.let { vm.subscriptionName(it) }, prog?.title).joinToString("  ·  "), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalContentColor.current.copy(alpha = 0.7f))
                                     if (prog != null) ProgressBar(((now - prog.start).toFloat() / (prog.end - prog.start).coerceAtLeast(1)).coerceIn(0f, 1f), Modifier.fillMaxWidth().padding(top = 4.dp), height = 3.dp)
                                 }
                             }

@@ -91,4 +91,6 @@ data class WatchEntry(
     val updated: Long,
 ) {
     val progress: Float get() = if (duration <= 0) 0f else (position.toFloat() / duration).coerceIn(0f, 1f)
+    /** Watched to the end (or into the closing credits). */
+    val finished: Boolean get() = duration > 0 && (position > duration * 0.95 || duration - position < 120_000)
 }
