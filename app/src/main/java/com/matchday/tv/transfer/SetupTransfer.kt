@@ -35,7 +35,7 @@ import javax.crypto.spec.SecretKeySpec
 /** What can be copied from one ShedTV to another. */
 enum class SetupPart(val label: String, val detail: String) {
     Subscriptions("Subscriptions", "Logins, user agents and stream formats"),
-    Lists("Favourites & categories", "Favourites, hidden categories and category order"),
+    Lists("Favourites & categories", "Favourites, hidden categories, category order and your own channel and category names"),
     Watchlist("Watchlist", "Everything on your watchlist"),
     Settings("Settings", "Menu, start screen, display and playback settings"),
     History("Watch history", "Continue watching and resume points"),
@@ -63,7 +63,7 @@ object SetupTransfer {
 
     private fun partOf(key: String): SetupPart? = when {
         key == "subscriptions" || key == "activeSubscription" -> SetupPart.Subscriptions
-        key.startsWith("favourites") || key.startsWith("hidden_") || key.startsWith("catOrder_") -> SetupPart.Lists
+        key.startsWith("favourites") || key.startsWith("hidden_") || key.startsWith("catOrder_") || key.startsWith("rename") -> SetupPart.Lists
         key == "pin" || key == "lockAdult" || key.startsWith("locked_") || (key.startsWith("kids") && key != "kidsUsed") -> SetupPart.Lock
         key in settingsKeys -> SetupPart.Settings
         else -> null // device-specific (storage folders, last screen) stays put

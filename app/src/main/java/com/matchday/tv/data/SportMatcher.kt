@@ -66,7 +66,7 @@ object SportMatcher {
         val away = parts[1].substringBefore(" - ").trim().trimEnd('-', ',', '.').trim()
         if (home.length < 2 || away.length < 2 || home.length > 40 || away.length > 40) return null
 
-        val context = normalise(raw + " " + entry.description + " " + channel.name)
+        val context = normalise(raw + " " + entry.description + " " + channel.providerName)
         val hint = when {
             rugbyHints.any { context.contains(it) } -> RUGBY_LEAGUE
             footballHints.any { context.contains(it) } -> FOOTBALL
@@ -84,7 +84,7 @@ object SportMatcher {
         val homeTeam = chosen?.first
         val awayTeam = chosen?.second
         val live = raw.contains("live", ignoreCase = true) || entry.description.startsWith("live", ignoreCase = true)
-        val looksSporty = homeTeam != null || awayTeam != null || hint != null || channel.name.contains("sport", true)
+        val looksSporty = homeTeam != null || awayTeam != null || hint != null || channel.providerName.contains("sport", true)
         if (!looksSporty) return null
         return Fixture(home, away, homeTeam, awayTeam, competition, live, entry, channel)
     }
