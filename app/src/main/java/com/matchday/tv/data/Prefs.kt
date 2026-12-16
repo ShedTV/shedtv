@@ -211,6 +211,11 @@ class Prefs(context: Context) {
     fun setCategoryOrder(subId: String, ids: List<String>) =
         sp.edit().putString("catOrder_$subId", ids.joinToString("\u0001")).apply()
 
+    /** Your order for the Favourites list, across every subscription ("subscription id:stream id"). */
+    var favouriteOrder: List<String>
+        get() = sp.getString("favouriteOrder", "").orEmpty().split('\u0001').filter { it.isNotEmpty() }
+        set(value) = sp.edit().putString("favouriteOrder", value.joinToString("\u0001")).apply()
+
     var useBackups: Boolean
         get() = sp.getBoolean("useBackups", true)
         set(value) = sp.edit().putBoolean("useBackups", value).apply()
