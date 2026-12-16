@@ -143,6 +143,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val backups = mutableStateMapOf<String, BackupSub>()
     /** Favourites of the other subscriptions, for their channels in search results. */
     private val otherFavourites = mutableStateMapOf<String, Set<String>>()
+    /** The other subscriptions' favourite channels, worked out off the main thread as each one loads. */
+    private val otherFavouriteChannels = mutableStateMapOf<String, List<Channel>>()
     private val backupClients = HashMap<String, XtreamClient>()
     private var backupJob: Job? = null
 
@@ -687,6 +689,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val activeId = activeSubscription?.id
         val others = subscriptions.filter { it.id != activeId }
         backups.keys.filter { k -> others.none { it.id == k } }.forEach { backups.remove(it); backupClients.remove(it) }
+        otherFavouriteChannels.keys.filter { k -> others.none { it.id == k } }.forEach { otherFavouriteChannels.remove(it) }
         if (others.isEmpty()) return
         backupJob?.cancel()
         backupJob = viewModelScope.launch {
@@ -696,9 +699,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 backups[sub.id] = (backups[sub.id] ?: BackupSub()).copy(status = "Loading…")
                 try {
                     runCatching { c.login() }.getOrNull()?.let { noteAccount(sub.id, it) }
-                    otherFavourites[sub.id] = prefs.favourites(sub.id)
+                    val favs = prefs.favourites(sub.id)
+                    otherFavourites[sub.id] = favs
                     // Copying and indexing big lists runs off the main thread, so the remote stays responsive.
                     val chans = withContext(Dispatchers.Default) { withChannelNames(c.liveStreams().map { it.copy(subId = sub.id) }, prefs.renames("Ch", sub.id)).also { warmNames(it) } }
+                    // Read again: a favourite may have been added from Search while the list was loading.
+                    val favsNow = otherFavourites[sub.id] ?: favs
+                    otherFavouriteChannels[sub.id] = if (favsNow.isEmpty()) emptyList() else withContext(Dispatchers.Default) { chans.filter { it.streamId in favsNow } }
                     backups[sub.id] = BackupSub(channels = chans, status = "Backup ready · ${chans.size} channels")
                     val films = runCatching { withContext(Dispatchers.Default) { c.vodStreams().map { it.copy(subId = sub.id) } } }.getOrDefault(emptyList())
                     val shows = runCatching { withContext(Dispatchers.Default) { c.series().map { it.copy(subId = sub.id) } } }.getOrDefault(emptyList())
@@ -842,11 +849,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun channelsInCategory(id: String): List<Channel> = merge(
         when (id) {
             CATEGORY_ALL -> shownChannels
-            CATEGORY_FAVOURITES -> allChannels.filter { it.streamId in favourites }
+            CATEGORY_FAVOURITES -> allChannels.filter { it.streamId in favourites } + favouritesElsewhere()
             CATEGORY_CATCHUP -> catchupChannels
             else -> allChannels.filter { it.categoryId == id }
         }
     )
+
+    /**
+     * Favourite channels from your other subscriptions, after this one's, in the order the subscriptions are listed.
+     * Each plays from its own subscription. These lists are small: nothing here walks every channel.
+     */
+    private fun favouritesElsewhere(): List<Channel> {
+        if (!useBackups || kidsMode) return emptyList()
+        val activeId = activeSubscription?.id
+        return subscriptions.filter { it.id != activeId }.flatMap { otherFavouriteChannels[it.id].orEmpty() }
+    }
 
     /** The category the in-player channel list is showing (the one you're watching from). */
     var playingCategoryId by mutableStateOf(CATEGORY_ALL)
@@ -861,7 +878,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         playingIndex = idx
         playingCategoryId = categoryId
         selectedCategoryId = categoryId
-        lastFocusedChannelId = channel.streamId
+        lastFocusedChannelId = channel.uid
     }
 
     /** All provider categories, including hidden ones, for the manage page. */
@@ -1002,7 +1019,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Full screen on whatever is in the preview (tap the preview, or the "Back to" button). */
     fun watchPreview() {
         val ch = previewChannel() ?: currentChannel ?: return
-        lastFocusedChannelId = ch.streamId
+        lastFocusedChannelId = ch.uid
         play(ch, from = if (screen == Screen.Guide) Screen.Guide else Screen.Live)
     }
 
@@ -1314,7 +1331,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun channelCount(categoryId: String): Int = when (categoryId) {
         CATEGORY_ALL -> shownChannels.size
-        CATEGORY_FAVOURITES -> favourites.size
+        CATEGORY_FAVOURITES -> favourites.size + favouritesElsewhere().size
         CATEGORY_CATCHUP -> catchupChannels.size
         else -> allChannels.count { it.categoryId == categoryId }
     }
@@ -1337,6 +1354,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val updated = if (channel.streamId in current) current - channel.streamId else current + channel.streamId
             otherFavourites[sub] = updated
             prefs.setFavourites(sub, updated)
+            // Keep the combined Favourites list in step. One lookup in that subscription's list, only when adding.
+            val listed = otherFavouriteChannels[sub].orEmpty().filter { it.streamId != channel.streamId }
+            otherFavouriteChannels[sub] = if (channel.streamId !in updated) listed
+            else listed + (backups[sub]?.channels?.firstOrNull { it.streamId == channel.streamId } ?: channel)
             return
         }
         favourites = if (isFavourite(channel)) favourites - channel.streamId else favourites + channel.streamId
@@ -1393,7 +1414,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     @Suppress("unused") private val _lockDoc = "Channels in locked categories stay out of lists, search and Home until unlocked."
-    fun favouriteChannels(): List<Channel> = shownChannels.filter { it.streamId in favourites }.take(30)
+    fun favouriteChannels(): List<Channel> = (shownChannels.filter { it.streamId in favourites } + favouritesElsewhere()).take(30)
 
     /** Films and episodes you've started on the active subscription, newest first. */
     fun continueWatching(): List<com.matchday.tv.data.WatchEntry> {
@@ -1619,7 +1640,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         playingIndex = list.indexOfFirst { it.uid == channel.uid }.coerceAtLeast(0)
         playingCategoryId = if (list === visibleChannels) selectedCategoryId else CATEGORY_ALL
         previousIndex = null
-        lastFocusedChannelId = channel.streamId
+        lastFocusedChannelId = channel.uid
         screen = Screen.Player
     }
 
@@ -1628,7 +1649,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (playlist.isEmpty()) return
         previousIndex = playingIndex
         playingIndex = (playingIndex + delta).mod(playlist.size)
-        lastFocusedChannelId = currentChannel?.streamId
+        lastFocusedChannelId = currentChannel?.uid
     }
 
     /** Play a channel from the in-player list. */
@@ -1636,7 +1657,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (index !in playlist.indices || index == playingIndex) return
         previousIndex = playingIndex
         playingIndex = index
-        lastFocusedChannelId = currentChannel?.streamId
+        lastFocusedChannelId = currentChannel?.uid
     }
 
     /** Jump back to the channel watched before the last switch. */
@@ -1644,7 +1665,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val prev = previousIndex ?: return
         previousIndex = playingIndex
         playingIndex = prev
-        lastFocusedChannelId = currentChannel?.streamId
+        lastFocusedChannelId = currentChannel?.uid
     }
 
     fun streamUrl(channel: Channel): String? {

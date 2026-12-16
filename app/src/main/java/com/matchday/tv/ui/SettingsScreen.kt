@@ -296,7 +296,7 @@ private fun SubscriptionSettings(vm: AppViewModel) {
 
     SettingBlock(
         "Your subscriptions",
-        "The TV services ShedTV signs in to. OK switches to one; hold OK on one to edit it. Favourites, history, hidden categories and category order are kept separately for each.",
+        "The TV services ShedTV signs in to. OK switches to one; hold OK on one to edit it. Favourites, history, hidden categories and category order are kept separately for each, and Favourites in Live TV shows them all together.",
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             vm.subscriptions.forEach { sub ->

@@ -64,7 +64,7 @@ fun LiveTvScreen(vm: AppViewModel) {
     // Return focus to the last channel watched, or start on the category list.
     LaunchedEffect(Unit) {
         vm.ensureCategoryHasChannels()
-        val idx = channels.indexOfFirst { it.streamId == vm.lastFocusedChannelId }
+        val idx = channels.indexOfFirst { it.uid == vm.lastFocusedChannelId }
         if (idx >= 0) {
             channelListState.scrollToItem((idx - 3).coerceAtLeast(0))
             delay(80)
@@ -182,13 +182,13 @@ fun LiveTvScreen(vm: AppViewModel) {
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 contentPadding = PaddingValues(vertical = 6.dp, horizontal = 8.dp),
             ) {
-                itemsIndexed(channels, key = { _, c -> c.streamId }) { i, ch ->
+                itemsIndexed(channels, key = { _, c -> c.uid }) { i, ch ->
                     ChannelRow(
                         vm = vm,
                         channel = ch,
                         favourite = vm.isFavourite(ch),
                         modifier = Modifier
-                            .then(if (ch.streamId == vm.lastFocusedChannelId) Modifier.focusRequester(restoreFocus) else Modifier)
+                            .then(if (ch.uid == vm.lastFocusedChannelId) Modifier.focusRequester(restoreFocus) else Modifier)
                             // The list loops: down from the last channel goes to the first, up from the first to the last.
                             .onPreviewKeyEvent { e ->
                                 if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown || channels.size < 2) return@onPreviewKeyEvent false
@@ -197,7 +197,7 @@ fun LiveTvScreen(vm: AppViewModel) {
                                     e.key.nativeKeyCode == android.view.KeyEvent.KEYCODE_DPAD_UP && i == 0 -> channels.lastIndex
                                     else -> return@onPreviewKeyEvent false
                                 }
-                                vm.lastFocusedChannelId = channels[target].streamId
+                                vm.lastFocusedChannelId = channels[target].uid
                                 loopScope.launch {
                                     channelListState.scrollToItem(if (target == 0) 0 else (target - 6).coerceAtLeast(0))
                                     delay(40)
@@ -208,14 +208,14 @@ fun LiveTvScreen(vm: AppViewModel) {
                             .onFocusChanged {
                                 if (it.isFocused) {
                                     focused = ch
-                                    vm.lastFocusedChannelId = ch.streamId
+                                    vm.lastFocusedChannelId = ch.uid
                                 }
                             },
                         onClick = {
                             // "Preview first": the first OK shows it in the preview, the second goes full screen.
                             if (vm.okAction == "preview" && vm.previewEnabled && !vm.isPreviewing(ch)) vm.preview(ch) else vm.play(ch)
                         },
-                        onLongClick = { vm.lastFocusedChannelId = ch.streamId; menuFor = ch },
+                        onLongClick = { vm.lastFocusedChannelId = ch.uid; menuFor = ch },
                     )
                 }
             }
@@ -324,8 +324,10 @@ private fun ChannelRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                // A favourite from another subscription says which one it plays from.
+                val via = if (channel.subId != null && channel.subId != vm.activeSubscription?.id) vm.subscriptionName(channel.subId) else null
                 Text(
-                    onNow?.title.orEmpty(),
+                    listOfNotNull(via, onNow?.title?.takeIf { it.isNotBlank() }).joinToString("  ·  "),
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
