@@ -29,6 +29,7 @@ object SportMatcher {
 
     private val nonWord = Regex("[^a-z0-9 ]")
     private val spaces = Regex("\\s+")
+    private val fps50 = Regex("50\\s*FPS")
     private val quickCheck = Regex("\\sv(?:s|s\\.|ersus)?\\s", RegexOption.IGNORE_CASE)
 
     fun normalise(s: String): String =
@@ -89,15 +90,18 @@ object SportMatcher {
     }
 
     /** Prefer favourites, then higher-quality feeds, then lower channel numbers. */
-    fun channelScore(c: Channel, favourites: Set<String>): Int {
-        val n = c.name.uppercase()
+    fun channelScore(c: Channel, favourites: Set<String>): Int =
+        c.nameScore + if (c.streamId in favourites) 100 else 0
+
+    /** The part of [channelScore] that comes from the name (quality tags); cached on each channel. */
+    fun nameScore(name: String): Int {
+        val n = name.uppercase()
         var s = 0
-        if (c.streamId in favourites) s += 100
         if ("UHD" in n || "4K" in n) s += 30 else if ("FHD" in n || "1080" in n) s += 25 else if ("HD" in n) s += 20
         if ("SD" in n.split(' ', '|', '-')) s -= 10
         if ("BACKUP" in n || "RAW" in n) s -= 5
         // 50fps feeds give the smoothest sport on UK TVs.
-        if (Regex("50\\s*FPS").containsMatchIn(n)) s += 8
+        if (fps50.containsMatchIn(n)) s += 8
         return s
     }
 }

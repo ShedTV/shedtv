@@ -128,6 +128,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     val backups = mutableStateMapOf<String, BackupSub>()
+    /** Favourites of the other subscriptions, for their channels in search results. */
+    private val otherFavourites = mutableStateMapOf<String, Set<String>>()
     private val backupClients = HashMap<String, XtreamClient>()
     private var backupJob: Job? = null
 
@@ -681,10 +683,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 backups[sub.id] = (backups[sub.id] ?: BackupSub()).copy(status = "Loading…")
                 try {
                     runCatching { c.login() }.getOrNull()?.let { noteAccount(sub.id, it) }
-                    val chans = c.liveStreams().map { it.copy(subId = sub.id) }
+                    otherFavourites[sub.id] = prefs.favourites(sub.id)
+                    // Copying and indexing big lists runs off the main thread, so the remote stays responsive.
+                    val chans = withContext(Dispatchers.Default) { c.liveStreams().map { it.copy(subId = sub.id) }.also { warmNames(it) } }
                     backups[sub.id] = BackupSub(channels = chans, status = "Backup ready · ${chans.size} channels")
-                    val films = runCatching { c.vodStreams().map { it.copy(subId = sub.id) } }.getOrDefault(emptyList())
-                    val shows = runCatching { c.series().map { it.copy(subId = sub.id) } }.getOrDefault(emptyList())
+                    val films = runCatching { withContext(Dispatchers.Default) { c.vodStreams().map { it.copy(subId = sub.id) } } }.getOrDefault(emptyList())
+                    val shows = runCatching { withContext(Dispatchers.Default) { c.series().map { it.copy(subId = sub.id) } } }.getOrDefault(emptyList())
                     backups[sub.id] = backups[sub.id]!!.copy(movies = films, series = shows)
                 } catch (e: Exception) {
                     backups[sub.id] = BackupSub(status = "Couldn't load (${e.message ?: "error"})")
@@ -693,8 +697,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun backupChannels(): List<Channel> =
-        if (!useBackups) emptyList() else backups.values.flatMap { it.channels }
+    /** Every backup channel, without copying them all into a new list (that can be tens of thousands). */
+    private fun backupChannelSequence(): Sequence<Channel> =
+        if (!useBackups) emptySequence() else backups.values.toList().asSequence().flatMap { it.channels.asSequence() }
 
     /** Where Back from the player returns to. */
     private var returnScreen: Screen = Screen.Live
@@ -735,16 +740,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!mergeQualities) return list
         val favs = favourites
         val groups = LinkedHashMap<String, MutableList<Channel>>()
-        for (c in list) groups.getOrPut((c.subId ?: "") + "|" + com.matchday.tv.data.ChannelNames.key(c.name).ifEmpty { c.streamId }) { ArrayList() }.add(c)
+        for (c in list) groups.getOrPut((c.subId ?: "") + "|" + c.nameKey.ifEmpty { c.streamId }) { ArrayList() }.add(c)
         return groups.values.map { g ->
             val best = g.maxBy { com.matchday.tv.data.SportMatcher.channelScore(it, favs) }
-            best.copy(name = com.matchday.tv.data.ChannelNames.clean(best.name), num = g.minOf { it.num })
+            best.copy(name = best.cleanName, num = g.minOf { it.num })
         }
     }
 
     /** A channel's name as lists show it. */
     fun channelLabel(channel: Channel): String =
-        if (mergeQualities) com.matchday.tv.data.ChannelNames.clean(channel.name) else channel.name
+        if (mergeQualities) channel.cleanName else channel.name
 
     val visibleChannels: List<Channel> by derivedStateOf { channelsInCategory(selectedCategoryId) }
 
@@ -906,7 +911,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The channel showing in the preview window, if any. */
     fun previewChannel(): Channel? {
         val uid = live.currentStreamId ?: return null
-        return allChannels.firstOrNull { it.uid == uid } ?: backups.values.flatMap { it.channels }.firstOrNull { it.uid == uid }
+        return allChannels.firstOrNull { it.uid == uid } ?: backups.values.toList().asSequence().flatMap { it.channels.asSequence() }.firstOrNull { it.uid == uid }
     }
 
     /** Full screen on whatever is in the preview (tap the preview, or the "Back to" button). */
@@ -927,8 +932,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun preview(channel: Channel) {
         if (!previewEnabled) return
         val current = live.currentStreamId
-        if (current != null && sourcesFor(channel).any { it.uid == current }) return
-        val best = sourcesFor(channel).first()
+        val sources = sourcesFor(channel)
+        if (current != null && sources.any { it.uid == current }) return
+        val best = sources.first()
         val url = streamUrl(best) ?: return
         // Record from the start when live rewind is on, so pressing OK keeps rewind with no reconnect.
         live.start(url, best.uid, rewind = liveRewind, muted = true, userAgent = agentFor(best.subId))
@@ -999,8 +1005,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun sourcesFor(channel: Channel): List<Channel> {
         val original = (if (channel.subId == null) allChannels.firstOrNull { it.streamId == channel.streamId } else null) ?: channel
         val versions = if (mergeQualities) {
-            val k = com.matchday.tv.data.ChannelNames.key(original.name)
-            allChannels.filter { com.matchday.tv.data.ChannelNames.key(it.name) == k }
+            val k = original.nameKey
+            allChannels.filter { it.nameKey == k }
         } else emptyList()
         val id = original.epgId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         val sameGuide = if (id == null) emptyList() else allChannels.filter { it.epgId?.trim()?.lowercase() == id && !it.name.contains("+1") }
@@ -1009,17 +1015,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .distinctBy { it.uid }
             .sortedByDescending { com.matchday.tv.data.SportMatcher.channelScore(it, favourites) }
         // Then the same channel on your other subscriptions (and the active one, for a channel found on a backup).
-        val key = com.matchday.tv.data.ChannelNames.key(original.name)
-        val pool = backupChannels() + (if (original.subId != null) allChannels else emptyList())
+        val key = original.nameKey
+        val pool = backupChannelSequence() + (if (original.subId != null) allChannels.asSequence() else emptySequence())
         val elsewhere = pool
             .filter { it.uid != original.uid && it.subId != original.subId || (original.subId != null && it.subId == null) }
             .filter { c ->
                 c.uid != original.uid && !c.name.contains("+1") &&
-                    (com.matchday.tv.data.ChannelNames.key(c.name) == key ||
+                    (c.nameKey == key ||
                         (id != null && c.epgId?.trim()?.lowercase() == id))
             }
             .distinctBy { it.uid }
             .sortedWith(compareBy<Channel>({ if (it.subId == null) 0 else 1 }, { -com.matchday.tv.data.SportMatcher.channelScore(it, favourites) }))
+            .toList()
         return (listOf(original) + own.take(5) + elsewhere.take(4)).take(10)
     }
 
@@ -1163,6 +1170,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 client = c
                 categories = cats
                 allChannels = chans
+                viewModelScope.launch(Dispatchers.Default) { warmNames(chans) }
                 // Drop favourites that no longer exist on the provider.
                 val ids = chans.mapTo(HashSet()) { it.streamId }
                 favourites = favourites.filterTo(HashSet()) { it in ids }
@@ -1223,11 +1231,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         else -> allChannels.count { it.categoryId == categoryId }
     }
 
-    fun isFavourite(channel: Channel) = channel.streamId in favourites
+    /** True for a channel from another subscription (search results, backups). */
+    private fun isOtherSub(channel: Channel) = channel.subId != null && channel.subId != activeSubscription?.id
+
+    /** Checked against the channel's own subscription: two providers can use the same stream number. */
+    fun isFavourite(channel: Channel): Boolean {
+        val sub = channel.subId
+        return if (isOtherSub(channel) && sub != null) channel.streamId in (otherFavourites[sub] ?: prefs.favourites(sub))
+        else channel.streamId in favourites
+    }
 
     fun toggleFavourite(channel: Channel) {
+        val sub = channel.subId
+        if (isOtherSub(channel) && sub != null) {
+            // A channel found on another subscription is saved with that subscription's favourites.
+            val current = otherFavourites[sub] ?: prefs.favourites(sub)
+            val updated = if (channel.streamId in current) current - channel.streamId else current + channel.streamId
+            otherFavourites[sub] = updated
+            prefs.setFavourites(sub, updated)
+            return
+        }
         favourites = if (isFavourite(channel)) favourites - channel.streamId else favourites + channel.streamId
         activeSubscription?.let { prefs.setFavourites(it.id, favourites) }
+    }
+
+    /** Works out each channel's name key and tidy name in the background, before any list asks. */
+    private fun warmNames(list: List<Channel>) {
+        for (c in list) { c.nameKey; c.cleanName; c.nameScore }
     }
 
     fun toggleStreamFormat() {

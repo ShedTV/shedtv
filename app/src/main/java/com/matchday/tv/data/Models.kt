@@ -42,6 +42,16 @@ data class Channel(
 ) {
     /** Unique across subscriptions (two providers can use the same stream number). */
     val uid: String get() = (subId ?: "") + ":" + streamId
+
+    /**
+     * [ChannelNames.key] and [ChannelNames.clean] of the name, worked out once. Both run several
+     * regular expressions, and lists, merging and "same channel elsewhere" ask for them on every
+     * channel of every subscription: without this, one press of OK could mean tens of thousands
+     * of regex passes on the main thread, which froze low-memory Fire Sticks with two subscriptions.
+     */
+    val nameKey: String by lazy(LazyThreadSafetyMode.PUBLICATION) { ChannelNames.key(name) }
+    val cleanName: String by lazy(LazyThreadSafetyMode.PUBLICATION) { ChannelNames.clean(name) }
+    val nameScore: Int by lazy(LazyThreadSafetyMode.PUBLICATION) { SportMatcher.nameScore(name) }
 }
 
 data class EpgEntry(
