@@ -787,8 +787,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun categoryRenameKey(c: Category): String =
         if (activeSubscription?.playlist == true) "n:" + c.providerName else c.id
 
-    /** Only the active subscription's channels and the provider's own categories can be renamed. */
-    fun canRename(channel: Channel): Boolean = !kidsMode && channel.subId == null && providerChannels.any { it.streamId == channel.streamId }
+    /** Channels from any subscription (a backup's once it has loaded) and the provider's own categories can be renamed. */
+    fun canRename(channel: Channel): Boolean = !kidsMode && (
+        if (isOtherSub(channel)) channel.subId?.let { backups[it] }?.channels?.isNotEmpty() == true
+        else channel.subId == null && providerChannels.any { it.streamId == channel.streamId })
     fun canRename(category: Category): Boolean = !kidsMode && providerCategories.any { it.id == category.id }
 
     /** The channels a rename applies to: with "merge quality versions" on, every version of it. */
@@ -801,14 +803,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The provider's name for a channel, as lists would show it without your rename. */
     fun originalChannelName(channel: Channel): String {
+        if (isOtherSub(channel)) return if (mergeQualities) channel.cleanName else channel.providerName
         val own = allChannels.firstOrNull { it.streamId == channel.streamId } ?: channel
         return if (mergeQualities) own.cleanName else own.providerName
     }
 
-    fun isRenamed(channel: Channel): Boolean = renameTargets(channel).any { it in channelRenames }
+    fun isRenamed(channel: Channel): Boolean =
+        if (isOtherSub(channel)) channel.originalName != null else renameTargets(channel).any { it in channelRenames }
 
     /** Give a channel your own name; a blank name (or the provider's own) puts the provider's name back. */
     fun renameChannel(channel: Channel, name: String) {
+        val other = channel.subId
+        if (isOtherSub(channel) && other != null) { renameOtherChannel(channel, other, name); return }
         val sub = activeSubscription ?: return
         val targets = renameTargets(channel)
         if (targets.isEmpty()) return
@@ -827,6 +833,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun resetChannelName(channel: Channel) = renameChannel(channel, "")
+
+    /**
+     * Rename a channel from another subscription (from the combined Favourites, or Search): the name is saved
+     * with that subscription, as if you'd renamed it there. Walking that subscription's channels runs off the main thread.
+     */
+    private fun renameOtherChannel(channel: Channel, subId: String, name: String) {
+        val n = name.trim().take(80)
+        val reset = n.isEmpty() || n == originalChannelName(channel)
+        val merged = mergeQualities
+        fun named(c: Channel) = if (reset) c.copy(name = c.providerName, originalName = null) else c.copy(name = n, originalName = c.providerName)
+        viewModelScope.launch {
+            val list = backups[subId]?.channels ?: return@launch
+            val (targets, renamed) = withContext(Dispatchers.Default) {
+                val k = channel.nameKey
+                val t = (if (merged) list.filter { it.nameKey == k }.mapTo(HashSet()) { it.streamId } else HashSet()).apply { add(channel.streamId) }
+                val names = prefs.renames("Ch", subId) - t
+                prefs.setRenames("Ch", subId, if (reset) names else names + (channel.streamId to n))
+                t to list.map { c -> if (c.streamId in t) named(c).also { warmNames(listOf(it)) } else c }
+            }
+            backups[subId]?.let { b -> if (b.channels === list) backups[subId] = b.copy(channels = renamed) }
+            otherFavouriteChannels[subId]?.let { favs -> otherFavouriteChannels[subId] = favs.map { c -> if (c.streamId in targets) named(c) else c } }
+            // The channel you're watching (or zapping through) shows the new name straight away.
+            playlist = playlist.map { c -> if (c.subId == subId && c.streamId in targets) named(c) else c }
+        }
+    }
 
     fun isRenamed(category: Category): Boolean =
         providerCategories.firstOrNull { it.id == category.id }?.let { categoryRenameKey(it) in categoryRenames } == true
