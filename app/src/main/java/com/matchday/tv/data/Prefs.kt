@@ -251,6 +251,15 @@ class Prefs(context: Context) {
 
     val active: Subscription? get() = subscriptions.let { list -> list.firstOrNull { it.id == activeId } ?: list.firstOrNull() }
 
+    /** Your own names, per subscription: [kind] is "Ch" (channels, by stream id) or "Cat" (categories, by id). */
+    fun renames(kind: String, subId: String): Map<String, String> =
+        sp.getStringSet("rename${kind}_$subId", emptySet()).orEmpty().mapNotNull { e ->
+            val i = e.indexOf('\u0001')
+            if (i <= 0 || i == e.lastIndex) null else e.substring(0, i) to e.substring(i + 1)
+        }.toMap()
+    fun setRenames(kind: String, subId: String, names: Map<String, String>) =
+        sp.edit().putStringSet("rename${kind}_$subId", names.entries.mapTo(HashSet()) { "${it.key}\u0001${it.value}" }).apply()
+
     fun hiddenCategories(subId: String): Set<String> = sp.getStringSet("hidden_$subId", emptySet())?.toSet() ?: emptySet()
     fun setHiddenCategories(subId: String, value: Set<String>) = sp.edit().putStringSet("hidden_$subId", value).apply()
 

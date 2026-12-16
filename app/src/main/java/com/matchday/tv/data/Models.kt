@@ -23,7 +23,12 @@ data class AccountInfo(
 data class Category(
     val id: String,
     val name: String,
-)
+    /** The provider's name, when you've given the category your own [name]. */
+    val originalName: String? = null,
+) {
+    /** The name the provider uses: for matching (adult, kids), never changed by a rename. */
+    val providerName: String get() = originalName ?: name
+}
 
 data class Channel(
     val streamId: String,
@@ -39,7 +44,12 @@ data class Channel(
     val archiveDays: Int = 0,
     /** Playlist channels: the stream's own address. */
     val directUrl: String? = null,
+    /** The provider's name, when you've given the channel your own [name]. */
+    val originalName: String? = null,
 ) {
+    /** The name the provider uses: for matching quality versions, backups and sport, never changed by a rename. */
+    val providerName: String get() = originalName ?: name
+
     /** Unique across subscriptions (two providers can use the same stream number). */
     val uid: String get() = (subId ?: "") + ":" + streamId
 }

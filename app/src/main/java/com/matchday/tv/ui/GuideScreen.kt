@@ -188,6 +188,7 @@ fun GuideScreen(vm: AppViewModel) {
     var okDown by remember { mutableStateOf(false) }
     var swallowOk by remember { mutableStateOf(false) }
     fun closeMenu() { menuFor = null; runCatching { gridFocus.requestFocus() } }
+    var renamingChannel by remember { mutableStateOf<Channel?>(null) }
     BackHandler(enabled = menuFor != null) { closeMenu() }
     fun record(ch: Channel, entry: com.matchday.tv.data.EpgEntry?) {
         val t = System.currentTimeMillis()
@@ -471,6 +472,10 @@ fun GuideScreen(vm: AppViewModel) {
                 if (ch.hasArchive && windowStart >= floorHalfHour(t)) add(MenuAction("⟲  Earlier programmes (catch-up)") { lookBack() })
                 if (windowStart < floorHalfHour(t)) add(MenuAction("▶  Back to now") { windowStart = floorHalfHour(System.currentTimeMillis()); anchor = System.currentTimeMillis() })
                 add(MenuAction(if (vm.isFavourite(ch)) "★  Remove from favourites" else "☆  Add to favourites") { vm.toggleFavourite(ch) })
+                if (vm.canRename(ch)) {
+                    add(MenuAction("✎  Rename channel") { renamingChannel = ch })
+                    if (vm.isRenamed(ch)) add(MenuAction("↺  Reset to original name") { vm.resetChannelName(ch) })
+                }
                 add(MenuAction("↗  Open in another player") { vm.openExternal(ch) })
                 add(MenuAction("☰  Change category") { catsOpen = true })
             }
@@ -480,6 +485,11 @@ fun GuideScreen(vm: AppViewModel) {
                 actions = actions,
                 onClose = { closeMenu() },
             )
+        }
+    }
+    renamingChannel?.let { ch ->
+        Box(Modifier.align(Alignment.CenterEnd)) {
+            RenameChannelPanel(vm, ch, onClose = { renamingChannel = null; runCatching { gridFocus.requestFocus() } })
         }
     }
     }

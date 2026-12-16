@@ -74,9 +74,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var loadingMessage by mutableStateOf("")
         private set
 
-    var categories by mutableStateOf<List<Category>>(emptyList())
+    /** Categories and channels as the provider sends them; [categories] and [allChannels] carry your own names. */
+    private var providerCategories by mutableStateOf<List<Category>>(emptyList())
+    private var providerChannels by mutableStateOf<List<Channel>>(emptyList())
+
+    /** Your own names for this subscription's channels (by stream id) and categories (see [categoryRenameKey]). */
+    var channelRenames by mutableStateOf<Map<String, String>>(emptyMap())
         private set
-    private var allChannels by mutableStateOf<List<Channel>>(emptyList())
+    var categoryRenames by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+
+    val categories: List<Category> by derivedStateOf {
+        val names = categoryRenames
+        if (names.isEmpty()) providerCategories
+        else providerCategories.map { c -> names[categoryRenameKey(c)]?.let { n -> c.copy(name = n, originalName = c.name) } ?: c }
+    }
+    private val allChannels: List<Channel> by derivedStateOf { withChannelNames(providerChannels, channelRenames) }
     var selectedCategoryId by mutableStateOf(CATEGORY_ALL)
         private set
     /** All saved provider logins, and the one in use. */
@@ -226,11 +239,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun isLocked(categoryId: String): Boolean {
         if (!pinSet || unlocked) return false
         if (categoryId in lockedCategories) return true
-        return lockAdult && categories.firstOrNull { it.id == categoryId }?.let { isAdultName(it.name) } == true
+        return lockAdult && categories.firstOrNull { it.id == categoryId }?.let { isAdultName(it.providerName) } == true
     }
 
     fun categoryLockedSetting(categoryId: String): Boolean =
-        categoryId in lockedCategories || (lockAdult && categories.firstOrNull { it.id == categoryId }?.let { isAdultName(it.name) } == true)
+        categoryId in lockedCategories || (lockAdult && categories.firstOrNull { it.id == categoryId }?.let { isAdultName(it.providerName) } == true)
 
     fun toggleCategoryLock(categoryId: String) {
         val sub = activeSubscription ?: return
@@ -310,7 +323,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Ticked suggestions for the setup screen, from the category names. */
     fun suggestKids(kind: String): Set<String> = when (kind) {
-        "Live" -> categories.filter { looksKids(it.name) }.map { it.id }.toSet()
+        "Live" -> categories.filter { looksKids(it.providerName) }.map { it.id }.toSet()
         "Movies" -> library.movieCategories.filter { looksKids(it.name) }.map { it.id }.toSet()
         else -> library.seriesCategories.filter { looksKids(it.name) }.map { it.id }.toSet()
     }
@@ -597,7 +610,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val recSources = sources.mapNotNull { ch ->
             val url = clientFor(ch.subId)?.streamUrl(ch, "ts") ?: return@mapNotNull null
-            val q = com.matchday.tv.data.ChannelNames.quality(ch.name)
+            val q = com.matchday.tv.data.ChannelNames.quality(ch.providerName)
             com.matchday.tv.record.RecSource(url, agentFor(ch.subId), subscriptionName(ch.subId) + if (q.isNotEmpty()) " $q" else "", ch.subId)
         }
         if (watchFromRecording) live.stop()
@@ -681,7 +694,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 backups[sub.id] = (backups[sub.id] ?: BackupSub()).copy(status = "Loading…")
                 try {
                     runCatching { c.login() }.getOrNull()?.let { noteAccount(sub.id, it) }
-                    val chans = c.liveStreams().map { it.copy(subId = sub.id) }
+                    val chans = withChannelNames(c.liveStreams().map { it.copy(subId = sub.id) }, prefs.renames("Ch", sub.id))
                     backups[sub.id] = BackupSub(channels = chans, status = "Backup ready · ${chans.size} channels")
                     val films = runCatching { c.vodStreams().map { it.copy(subId = sub.id) } }.getOrDefault(emptyList())
                     val shows = runCatching { c.series().map { it.copy(subId = sub.id) } }.getOrDefault(emptyList())
@@ -735,16 +748,89 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!mergeQualities) return list
         val favs = favourites
         val groups = LinkedHashMap<String, MutableList<Channel>>()
-        for (c in list) groups.getOrPut((c.subId ?: "") + "|" + com.matchday.tv.data.ChannelNames.key(c.name).ifEmpty { c.streamId }) { ArrayList() }.add(c)
+        for (c in list) groups.getOrPut((c.subId ?: "") + "|" + com.matchday.tv.data.ChannelNames.key(c.providerName).ifEmpty { c.streamId }) { ArrayList() }.add(c)
         return groups.values.map { g ->
             val best = g.maxBy { com.matchday.tv.data.SportMatcher.channelScore(it, favs) }
-            best.copy(name = com.matchday.tv.data.ChannelNames.clean(best.name), num = g.minOf { it.num })
+            // A name you gave any version names the merged entry.
+            val own = g.firstOrNull { it.originalName != null }
+            if (own != null) best.copy(name = own.name, originalName = best.providerName, num = g.minOf { it.num })
+            else best.copy(name = com.matchday.tv.data.ChannelNames.clean(best.name), num = g.minOf { it.num })
         }
     }
 
     /** A channel's name as lists show it. */
     fun channelLabel(channel: Channel): String =
-        if (mergeQualities) com.matchday.tv.data.ChannelNames.clean(channel.name) else channel.name
+        if (mergeQualities && channel.originalName == null) com.matchday.tv.data.ChannelNames.clean(channel.name) else channel.name
+
+    // ---------- Your own channel and category names ----------
+
+    private fun withChannelNames(list: List<Channel>, names: Map<String, String>): List<Channel> =
+        if (names.isEmpty()) list
+        else list.map { c -> names[c.streamId]?.let { n -> c.copy(name = n, originalName = c.name) } ?: c }
+
+    /** Playlist groups are numbered in the order they appear, so key their names by the group's own name instead. */
+    private fun categoryRenameKey(c: Category): String =
+        if (activeSubscription?.playlist == true) "n:" + c.providerName else c.id
+
+    /** Only the active subscription's channels and the provider's own categories can be renamed. */
+    fun canRename(channel: Channel): Boolean = !kidsMode && channel.subId == null && providerChannels.any { it.streamId == channel.streamId }
+    fun canRename(category: Category): Boolean = !kidsMode && providerCategories.any { it.id == category.id }
+
+    /** The channels a rename applies to: with "merge quality versions" on, every version of it. */
+    private fun renameTargets(channel: Channel): List<String> {
+        val own = allChannels.firstOrNull { it.streamId == channel.streamId } ?: return emptyList()
+        if (!mergeQualities) return listOf(own.streamId)
+        val k = com.matchday.tv.data.ChannelNames.key(own.providerName)
+        return allChannels.filter { com.matchday.tv.data.ChannelNames.key(it.providerName) == k }.map { it.streamId }.ifEmpty { listOf(own.streamId) }
+    }
+
+    /** The provider's name for a channel, as lists would show it without your rename. */
+    fun originalChannelName(channel: Channel): String {
+        val own = allChannels.firstOrNull { it.streamId == channel.streamId } ?: channel
+        val raw = own.providerName
+        return if (mergeQualities) com.matchday.tv.data.ChannelNames.clean(raw) else raw
+    }
+
+    fun isRenamed(channel: Channel): Boolean = renameTargets(channel).any { it in channelRenames }
+
+    /** Give a channel your own name; a blank name (or the provider's own) puts the provider's name back. */
+    fun renameChannel(channel: Channel, name: String) {
+        val sub = activeSubscription ?: return
+        val targets = renameTargets(channel)
+        if (targets.isEmpty()) return
+        val n = name.trim().take(80)
+        val reset = n.isEmpty() || n == originalChannelName(channel)
+        val names = channelRenames - targets.toSet()
+        val key = if (channel.streamId in targets) channel.streamId else targets.first()
+        channelRenames = if (reset) names else names + (key to n)
+        prefs.setRenames("Ch", sub.id, channelRenames)
+        // The channel you're watching (or zapping through) shows the new name straight away.
+        playlist = playlist.map { c ->
+            if (c.subId != null || c.streamId !in targets) c
+            else if (reset) c.copy(name = c.providerName, originalName = null)
+            else c.copy(name = n, originalName = c.providerName)
+        }
+    }
+
+    fun resetChannelName(channel: Channel) = renameChannel(channel, "")
+
+    fun isRenamed(category: Category): Boolean =
+        providerCategories.firstOrNull { it.id == category.id }?.let { categoryRenameKey(it) in categoryRenames } == true
+
+    fun originalCategoryName(category: Category): String =
+        providerCategories.firstOrNull { it.id == category.id }?.name ?: category.providerName
+
+    /** Give a category your own name; a blank name (or the provider's own) puts the provider's name back. */
+    fun renameCategory(category: Category, name: String) {
+        val sub = activeSubscription ?: return
+        val c = providerCategories.firstOrNull { it.id == category.id } ?: return
+        val key = categoryRenameKey(c)
+        val n = name.trim().take(80)
+        categoryRenames = if (n.isEmpty() || n == c.name) categoryRenames - key else categoryRenames + (key to n)
+        prefs.setRenames("Cat", sub.id, categoryRenames)
+    }
+
+    fun resetCategoryName(category: Category) = renameCategory(category, "")
 
     val visibleChannels: List<Channel> by derivedStateOf { channelsInCategory(selectedCategoryId) }
 
@@ -967,7 +1053,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         fun hit(text: String): Boolean { val t = text.lowercase(); return words.all { t.contains(it) } }
         val favs = favourites
         val chans = merge(shownChannels)
-        val channelHits = chans.filter { hit(it.name) }
+        // Your own name or the provider's both find a renamed channel.
+        val channelHits = chans.filter { hit(it.name) || it.originalName?.let(::hit) == true }
             .sortedByDescending { com.matchday.tv.data.SportMatcher.channelScore(it, favs) }.take(40)
         val bestByEpg = HashMap<String, Channel>()
         for (c in chans) {
@@ -985,7 +1072,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .distinctBy { it.second.title.lowercase() + "|" + it.second.start / 60_000 }.take(40)
         // Other subscriptions: tagged results after the active one's.
         val extra = if (useBackups && !kidsMode) backups.values.toList() else emptyList()
-        val otherChannels = merge(extra.flatMap { it.channels }).filter { hit(it.name) }
+        val otherChannels = merge(extra.flatMap { it.channels }).filter { hit(it.name) || it.originalName?.let(::hit) == true }
             .sortedByDescending { com.matchday.tv.data.SportMatcher.channelScore(it, favs) }.take(20)
         SearchResults(
             channels = channelHits + otherChannels,
@@ -999,23 +1086,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun sourcesFor(channel: Channel): List<Channel> {
         val original = (if (channel.subId == null) allChannels.firstOrNull { it.streamId == channel.streamId } else null) ?: channel
         val versions = if (mergeQualities) {
-            val k = com.matchday.tv.data.ChannelNames.key(original.name)
-            allChannels.filter { com.matchday.tv.data.ChannelNames.key(it.name) == k }
+            val k = com.matchday.tv.data.ChannelNames.key(original.providerName)
+            allChannels.filter { com.matchday.tv.data.ChannelNames.key(it.providerName) == k }
         } else emptyList()
         val id = original.epgId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
-        val sameGuide = if (id == null) emptyList() else allChannels.filter { it.epgId?.trim()?.lowercase() == id && !it.name.contains("+1") }
+        val sameGuide = if (id == null) emptyList() else allChannels.filter { it.epgId?.trim()?.lowercase() == id && !it.providerName.contains("+1") }
         val own = (if (original.subId == null) versions + sameGuide else emptyList())
             .filter { it.uid != original.uid }
             .distinctBy { it.uid }
             .sortedByDescending { com.matchday.tv.data.SportMatcher.channelScore(it, favourites) }
         // Then the same channel on your other subscriptions (and the active one, for a channel found on a backup).
-        val key = com.matchday.tv.data.ChannelNames.key(original.name)
+        val key = com.matchday.tv.data.ChannelNames.key(original.providerName)
         val pool = backupChannels() + (if (original.subId != null) allChannels else emptyList())
         val elsewhere = pool
             .filter { it.uid != original.uid && it.subId != original.subId || (original.subId != null && it.subId == null) }
             .filter { c ->
-                c.uid != original.uid && !c.name.contains("+1") &&
-                    (com.matchday.tv.data.ChannelNames.key(c.name) == key ||
+                c.uid != original.uid && !c.providerName.contains("+1") &&
+                    (com.matchday.tv.data.ChannelNames.key(c.providerName) == key ||
                         (id != null && c.epgId?.trim()?.lowercase() == id))
             }
             .distinctBy { it.uid }
@@ -1108,8 +1195,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun clearSession() {
         client = null
-        allChannels = emptyList()
-        categories = emptyList()
+        providerChannels = emptyList()
+        providerCategories = emptyList()
         epg.clear()
         guideJob?.cancel()
         guide = emptyMap()
@@ -1155,14 +1242,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 loadKids()
                 hiddenCategories = prefs.hiddenCategories(sub.id)
                 categoryOrder = prefs.categoryOrder(sub.id)
+                channelRenames = prefs.renames("Ch", sub.id)
+                categoryRenames = prefs.renames("Cat", sub.id)
                 editingSubscription = null
                 loadingMessage = "Loading channels…"
                 val cats = c.liveCategories()
                 val chans = c.liveStreams()
                 if (chans.isEmpty()) throw IllegalStateException("No live channels found on this account.")
                 client = c
-                categories = cats
-                allChannels = chans
+                providerCategories = cats
+                providerChannels = chans
                 // Drop favourites that no longer exist on the provider.
                 val ids = chans.mapTo(HashSet()) { it.streamId }
                 favourites = favourites.filterTo(HashSet()) { it in ids }

@@ -86,8 +86,13 @@ fun LiveTvScreen(vm: AppViewModel) {
     val selectedCat = remember { FocusRequester() }
     // Hold OK on a channel: favourites and "open in another player".
     var menuFor by remember { mutableStateOf<Channel?>(null) }
+    // Hold OK on a category: rename it or manage categories.
+    var catMenuFor by remember { mutableStateOf<com.matchday.tv.data.Category?>(null) }
+    var renamingChannel by remember { mutableStateOf<Channel?>(null) }
+    var renamingCategory by remember { mutableStateOf<com.matchday.tv.data.Category?>(null) }
     androidx.activity.compose.BackHandler {
         if (menuFor != null) { menuFor = null; runCatching { restoreFocus.requestFocus() } }
+        else if (catMenuFor != null) { catMenuFor = null; runCatching { selectedCat.requestFocus() } }
         else if (inChannels) { if (runCatching { selectedCat.requestFocus() }.isFailure) runCatching { firstCategory.requestFocus() } }
         else vm.goHome()
     }
@@ -117,7 +122,10 @@ fun LiveTvScreen(vm: AppViewModel) {
                     val selected = cat.id == vm.selectedCategoryId
                     FocusTile(
                         onClick = { vm.selectCategory(cat.id) },
-                        onLongClick = { vm.navigate(com.matchday.tv.Screen.Categories) },
+                        onLongClick = {
+                            if (vm.canRename(cat)) { vm.selectCategory(cat.id, fromFocus = true); catMenuFor = cat }
+                            else vm.navigate(com.matchday.tv.Screen.Categories)
+                        },
                         selected = selected,
                         corner = 10.dp,
                         modifier = Modifier
@@ -227,13 +235,41 @@ fun LiveTvScreen(vm: AppViewModel) {
             OptionsPanel(
                 title = vm.channelLabel(ch),
                 subtitle = "Channel",
-                actions = listOf(
-                    MenuAction(if (vm.isFavourite(ch)) "★  Remove from favourites" else "☆  Add to favourites") { vm.toggleFavourite(ch) },
-                    MenuAction("↗  Open in another player") { vm.openExternal(ch) },
-                    MenuAction("☰  Manage categories") { vm.navigate(com.matchday.tv.Screen.Categories) },
-                ),
+                actions = buildList {
+                    add(MenuAction(if (vm.isFavourite(ch)) "★  Remove from favourites" else "☆  Add to favourites") { vm.toggleFavourite(ch) })
+                    if (vm.canRename(ch)) {
+                        add(MenuAction("✎  Rename channel") { renamingChannel = ch })
+                        if (vm.isRenamed(ch)) add(MenuAction("↺  Reset to original name") { vm.resetChannelName(ch) })
+                    }
+                    add(MenuAction("↗  Open in another player") { vm.openExternal(ch) })
+                    add(MenuAction("☰  Manage categories") { vm.navigate(com.matchday.tv.Screen.Categories) })
+                },
                 onClose = { menuFor = null; runCatching { restoreFocus.requestFocus() } },
             )
+        }
+    }
+    catMenuFor?.let { cat ->
+        Box(Modifier.align(Alignment.CenterEnd)) {
+            OptionsPanel(
+                title = cat.name,
+                subtitle = "Category",
+                actions = buildList {
+                    add(MenuAction("✎  Rename category") { renamingCategory = cat })
+                    if (vm.isRenamed(cat)) add(MenuAction("↺  Reset to original name") { vm.resetCategoryName(cat) })
+                    add(MenuAction("☰  Manage categories") { vm.navigate(com.matchday.tv.Screen.Categories) })
+                },
+                onClose = { catMenuFor = null; runCatching { selectedCat.requestFocus() } },
+            )
+        }
+    }
+    renamingChannel?.let { ch ->
+        Box(Modifier.align(Alignment.CenterEnd)) {
+            RenameChannelPanel(vm, ch, onClose = { renamingChannel = null; runCatching { restoreFocus.requestFocus() } })
+        }
+    }
+    renamingCategory?.let { cat ->
+        Box(Modifier.align(Alignment.CenterEnd)) {
+            RenameCategoryPanel(vm, cat, onClose = { renamingCategory = null; runCatching { selectedCat.requestFocus() } })
         }
     }
     }
