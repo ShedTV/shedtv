@@ -395,7 +395,9 @@ fun SubscriptionPicker(vm: com.matchday.tv.AppViewModel, here: com.matchday.tv.S
     val active = vm.activeSubscription
     var open by remember { mutableStateOf(false) }
     androidx.compose.foundation.layout.Column(
-        modifier.onFocusChanged { if (!it.hasFocus) open = false },
+        // A focus group, so the list stays open while you move down it: without one, this only heard about
+        // the button at the top, and moving to a subscription looked like leaving and closed the list.
+        modifier.onFocusChanged { if (!it.hasFocus) open = false }.focusGroup(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         FocusTile(onClick = { open = !open }, selected = open, corner = 8.dp, focusedScale = 1.04f) {
