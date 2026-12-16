@@ -9,6 +9,7 @@ object ChannelNames {
     private val separators = Regex("[\\s|]+")
     private val bracketed = Regex("[\\[(][^\\])]*[\\])]")
     private val nonWord = Regex("[^A-Z0-9+ ]")
+    private val spaces = Regex(" +")
 
     private val frameRate = Regex("(?i)(^|[^A-Z0-9])(25|50|60)\\s*FPS")
 
@@ -26,7 +27,7 @@ object ChannelNames {
 
     /** Two channels with the same key are versions of the same channel. */
     fun key(name: String): String =
-        words(name).joinToString(" ").uppercase().replace(nonWord, "").replace(Regex(" +"), " ").trim()
+        words(name).joinToString(" ").uppercase().replace(nonWord, "").replace(spaces, " ").trim()
 
     fun quality(name: String): String {
         val up = name.uppercase()

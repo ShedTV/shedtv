@@ -58,6 +58,9 @@ fun CategoriesScreen(vm: AppViewModel) {
     var confirmAll by remember { mutableStateOf(false) }
     // Category being moved (hold OK to pick up, arrows to move, OK to drop).
     var moving by remember { mutableStateOf<String?>(null) }
+    // Category being renamed (✎ at the end of its row: Right from the category).
+    var renaming by remember { mutableStateOf<com.matchday.tv.data.Category?>(null) }
+    val renameReturn = remember { FocusRequester() }
     val touch = hasTouchScreen()
     val field = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(100); runCatching { field.requestFocus() } }
@@ -65,14 +68,15 @@ fun CategoriesScreen(vm: AppViewModel) {
 
     val words = filter.lowercase().split(' ').filter { it.isNotBlank() }
     val all = vm.allCategories
-    val shown = if (words.isEmpty()) all else all.filter { c -> words.all { c.name.lowercase().contains(it) } }
+    val shown = if (words.isEmpty()) all else all.filter { c -> words.all { w -> c.name.lowercase().contains(w) || c.originalName?.lowercase()?.contains(w) == true } }
     val hidden = vm.hiddenCategories
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().screenBackground().padding(start = 40.dp, end = 32.dp, top = 24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column {
                 Text("MANAGE CATEGORIES", color = Palette.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = DisplayFamily, letterSpacing = 1.sp)
-                Text("${all.size - hidden.count { id -> all.any { it.id == id } }} of ${all.size} shown" + if (touch) "  ·  tap to show/hide  ·  hold to move" else "  ·  OK show/hide  ·  hold OK to move  ·  favourites always show",
+                Text("${all.size - hidden.count { id -> all.any { it.id == id } }} of ${all.size} shown" + if (touch) "  ·  tap to show/hide  ·  hold to move  ·  ✎ to rename" else "  ·  OK show/hide  ·  hold OK to move  ·  ✎ (Right) to rename",
                     color = Palette.TextMuted, fontSize = 13.sp)
             }
         }
@@ -131,11 +135,13 @@ fun CategoriesScreen(vm: AppViewModel) {
             items(shown, key = { it.id }) { c ->
                 val isShown = c.id !in hidden
                 val isMoving = moving == c.id
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FocusTile(
                     onClick = { if (isMoving) moving = null else vm.setCategoriesHidden(listOf(c.id), isShown) },
                     onLongClick = { if (words.isEmpty()) moving = c.id },
                     selected = isMoving, corner = 10.dp, focusedScale = if (isMoving) 1.03f else 1.01f,
-                    modifier = Modifier.fillMaxWidth().then(if (isMoving) Modifier.focusRequester(movingFocus) else Modifier).onPreviewKeyEvent { e ->
+                    modifier = Modifier.weight(1f).then(if (isMoving) Modifier.focusRequester(movingFocus) else Modifier)
+                        .then(if (renaming?.id == c.id) Modifier.focusRequester(renameReturn) else Modifier).onPreviewKeyEvent { e ->
                         if (!isMoving || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         when (e.key.nativeKeyCode) {
                             android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { vm.moveCategory(c.id, -1); true }
@@ -156,12 +162,32 @@ fun CategoriesScreen(vm: AppViewModel) {
                         ) { if (isShown) Text("✓", color = Palette.Background, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                         Text(if (isMoving) "↕  " + c.name else c.name, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                             color = if (isShown) LocalContentColor.current else LocalContentColor.current.copy(alpha = 0.45f))
+                        c.originalName?.let { was ->
+                            Text("was $was", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp),
+                                color = LocalContentColor.current.copy(alpha = 0.45f))
+                        }
                         if (isMoving) TouchMoveButtons(onMove = { vm.moveCategory(c.id, it) }, onDone = { moving = null })
                         else Text(vm.categoryChannelCount(c.id).toString(), fontSize = 12.sp, color = LocalContentColor.current.copy(alpha = 0.55f))
                     }
                 }
+                if (!isMoving) {
+                    FocusTile(onClick = { renaming = c }, corner = 10.dp, focusedScale = 1.08f) {
+                        Text("✎", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.background(Color(0x1AFFFFFF), RoundedCornerShape(10.dp)).padding(horizontal = 14.dp, vertical = 9.dp))
+                    }
+                }
+                }
             }
         }
+    }
+    renaming?.let { c ->
+        Box(Modifier.align(Alignment.CenterEnd)) {
+            RenameCategoryPanel(vm, c, onClose = {
+                renaming = null
+                runCatching { renameReturn.requestFocus() }
+            })
+        }
+    }
     }
 }
 

@@ -425,7 +425,7 @@ fun PlayerScreen(vm: AppViewModel) {
             Overlay(
                 vm = vm, videoInfo = videoInfo,
                 sourceLabel = if (sources.size > 1 || activeSource.subId != null) {
-                    val q = com.matchday.tv.data.ChannelNames.quality(activeSource.name)
+                    val q = com.matchday.tv.data.ChannelNames.quality(activeSource.providerName)
                     val provider = if (activeSource.subId != null) vm.subscriptionName(activeSource.subId) + " · " else ""
                     provider + (if (q.isNotEmpty()) "$q · " else "") + "source ${sourceIndex + 1} of ${sources.size}"
                 } else "",
