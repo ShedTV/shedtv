@@ -2,7 +2,7 @@
 
 package com.matchday.tv.ui
 
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import android.app.Activity
@@ -18,7 +18,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -31,6 +36,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,6 +95,8 @@ fun VodPlayerScreen(vm: AppViewModel) {
     var upNextIn by remember { mutableIntStateOf(-1) }
     val focus = remember { FocusRequester() }
     var menuOpen by remember { mutableStateOf(false) }
+    var scrubbing by remember { mutableStateOf(false) }
+    val touch = hasTouchScreen()
 
     val player = remember {
         val http = DefaultHttpDataSource.Factory()
@@ -191,8 +199,8 @@ fun VodPlayerScreen(vm: AppViewModel) {
         else if (upNextIn == 0) { if (!playNext()) vm.closePlayer() }
     }
 
-    LaunchedEffect(showOverlay, overlayNonce, playing) {
-        if (showOverlay && playing) { delay(4_000); showOverlay = false }
+    LaunchedEffect(showOverlay, overlayNonce, playing, scrubbing) {
+        if (showOverlay && playing && !scrubbing) { delay(4_000); showOverlay = false }
     }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
@@ -209,6 +217,16 @@ fun VodPlayerScreen(vm: AppViewModel) {
         val d = player.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: Long.MAX_VALUE
         player.seekTo((player.currentPosition + ms).coerceIn(0, d - 1_000))
         position = player.currentPosition
+        poke()
+    }
+    fun seekTo(ms: Long) {
+        val d = player.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: return
+        player.seekTo(ms.coerceIn(0, d - 1_000))
+        position = player.currentPosition
+        poke()
+    }
+    fun playPause() {
+        if (upNextIn >= 0) { upNextIn = 0 } else if (player.isPlaying) player.pause() else player.play()
         poke()
     }
 
@@ -240,7 +258,8 @@ fun VodPlayerScreen(vm: AppViewModel) {
             .pinchToFill { vm.fillScreen = it }
             .pointerInput(Unit) {
                 detectTapGestures(
-                    onTap = { if (!showOverlay) poke() else { if (player.isPlaying) player.pause() else player.play(); poke() } },
+                    // On a phone a tap shows or hides the controls, like other players; pausing is the middle button.
+                    onTap = { if (showOverlay) showOverlay = false else poke() },
                     onDoubleTap = { o -> if (o.x < size.width / 2) seekBy(-10_000) else seekBy(30_000); poke() },
                     onLongPress = { showOverlay = false; menuOpen = true },
                 )
@@ -298,14 +317,35 @@ fun VodPlayerScreen(vm: AppViewModel) {
         }
 
         AnimatedVisibility(visible = (showOverlay || !playing) && !menuOpen, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
-            VodOverlay(current, position, duration, playing)
+            VodOverlay(
+                current, position, duration, playing, touch,
+                onSkip = { seekBy(it) }, onSeekTo = { seekTo(it) }, onPlayPause = { playPause() },
+                onScrubbing = { scrubbing = it; poke() },
+            )
         }
     }
 }
 
 @Composable
-private fun VodOverlay(p: Playable, position: Long, duration: Long, playing: Boolean) {
+private fun VodOverlay(
+    p: Playable, position: Long, duration: Long, playing: Boolean, touch: Boolean,
+    onSkip: (Long) -> Unit, onSeekTo: (Long) -> Unit, onPlayPause: () -> Unit, onScrubbing: (Boolean) -> Unit,
+) {
+    // Where your finger is on the bar while you drag it; the film jumps there when you let go.
+    var scrub by remember { mutableStateOf<Long?>(null) }
+    val shownAt = scrub ?: position
     Box(Modifier.fillMaxSize()) {
+        if (touch) {
+            Row(
+                Modifier.align(Alignment.Center),
+                horizontalArrangement = Arrangement.spacedBy(36.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RoundButton("−10s", 60.dp) { onSkip(-SEEK_SMALL) }
+                RoundButton(if (playing) "❚❚" else "▶", 76.dp) { onPlayPause() }
+                RoundButton("+30s", 60.dp) { onSkip(SEEK_SMALL * 3) }
+            }
+        }
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -316,17 +356,80 @@ private fun VodOverlay(p: Playable, position: Long, duration: Long, playing: Boo
         ) {
             Text(p.title, color = Palette.Text, fontSize = 34.sp, fontWeight = FontWeight.Bold, fontFamily = DisplayFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (p.subtitle.isNotBlank()) Text(p.subtitle, color = Palette.TextSoft, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            ProgressBar(if (duration > 0) position.toFloat() / duration else 0f, Modifier.fillMaxWidth(), height = 6.dp, track = Color(0x33FFFFFF))
+            if (touch) {
+                TouchSeekBar(
+                    shownAt, duration,
+                    onScrub = { scrub = it; onScrubbing(it != null) },
+                    onSeekTo = onSeekTo,
+                )
+            } else {
+                ProgressBar(if (duration > 0) position.toFloat() / duration else 0f, Modifier.fillMaxWidth(), height = 6.dp, track = Color(0x33FFFFFF))
+            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (playing) "▶" else "❚❚", color = Palette.Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.padding(start = 10.dp))
-                Text(clock(position), color = Palette.TextSoft, fontSize = 14.sp)
+                Text(clock(shownAt), color = Palette.TextSoft, fontSize = 14.sp)
                 Spacer(Modifier.weight(1f))
-                Text("◀ −10s   ▶ +30s   ◀◀ ▶▶ 1 min   OK pause   ▼ subtitles & audio", color = Palette.TextMuted, fontSize = 12.sp)
+                Text(
+                    if (touch) "Drag the bar to move   ·   double-tap a side to skip   ·   hold for subtitles & audio"
+                    else "◀ −10s   ▶ +30s   ◀◀ ▶▶ 1 min   OK pause   ▼ subtitles & audio",
+                    color = Palette.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
                 Spacer(Modifier.weight(1f))
-                Text(if (duration > 0) "-" + clock(duration - position) else "", color = Palette.TextSoft, fontSize = 14.sp)
+                Text(if (duration > 0) "-" + clock(duration - shownAt) else "", color = Palette.TextSoft, fontSize = 14.sp)
             }
         }
+    }
+}
+
+/** Touch screens only: a round button that doesn't take focus, so it never gets in the way of a remote. */
+@Composable
+private fun RoundButton(label: String, size: androidx.compose.ui.unit.Dp, onTap: () -> Unit) {
+    Box(
+        Modifier.size(size).background(Color(0x99000000), CircleShape).touchTap(onTap),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = Palette.Text, fontSize = if (size > 70.dp) 24.sp else 15.sp, fontWeight = FontWeight.Bold) }
+}
+
+/**
+ * Touch screens only: a progress bar you can tap or drag. While you drag, the times follow your finger, and the
+ * film seeks once when you let go, so a slow stream isn't asked to jump on every pixel.
+ */
+@Composable
+private fun TouchSeekBar(position: Long, duration: Long, onScrub: (Long?) -> Unit, onSeekTo: (Long) -> Unit) {
+    val scrubNow by rememberUpdatedState(onScrub)
+    val seekNow by rememberUpdatedState(onSeekTo)
+    var dragging by remember { mutableStateOf(false) }
+    var dragAt by remember { mutableLongStateOf(0L) }
+    val progress = (if (duration > 0) position.toFloat() / duration else 0f).coerceIn(0f, 1f)
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .height(36.dp) // a finger-sized strip around the thin bar
+            .pointerInput(duration) {
+                if (duration <= 0) return@pointerInput
+                fun at(x: Float) = ((x / size.width).coerceIn(0f, 1f) * duration).toLong()
+                detectHorizontalDragGestures(
+                    onDragStart = { o -> dragging = true; dragAt = at(o.x); scrubNow(dragAt) },
+                    onHorizontalDrag = { change, _ -> change.consume(); dragAt = at(change.position.x); scrubNow(dragAt) },
+                    onDragEnd = { dragging = false; seekNow(dragAt); scrubNow(null) },
+                    onDragCancel = { dragging = false; scrubNow(null) },
+                )
+            }
+            .pointerInput(duration) {
+                if (duration <= 0) return@pointerInput
+                detectTapGestures(onTap = { o -> seekNow(((o.x / size.width).coerceIn(0f, 1f) * duration).toLong()) })
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        ProgressBar(progress, Modifier.fillMaxWidth(), height = if (dragging) 10.dp else 6.dp, track = Color(0x33FFFFFF))
+        val thumb = if (dragging) 24.dp else 16.dp
+        Box(
+            Modifier
+                .offset(x = maxWidth * progress - thumb / 2)
+                .size(thumb)
+                .background(Palette.Accent, CircleShape)
+        )
     }
 }
 
