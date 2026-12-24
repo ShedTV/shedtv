@@ -91,6 +91,7 @@ class MainActivity : ComponentActivity() {
         appVm.appShown(false)
         // Home button or the TV going to sleep: close the provider connection.
         appVm.live.stop()
+        appVm.multi.stop()
     }
 
     /** Phones and tablets: no status bar or navigation bar over the picture (swipe from an edge to show them briefly). */
@@ -164,12 +165,13 @@ private fun App(vm: AppViewModel) {
         }
     ) {
         Screens(vm)
-        val playing = vm.screen == Screen.Player || vm.screen == Screen.VodPlayer || vm.screen == Screen.Catchup || vm.screen == Screen.RecordingPlayer
+        val playing = vm.screen == Screen.Player || vm.screen == Screen.VodPlayer || vm.screen == Screen.Catchup || vm.screen == Screen.RecordingPlayer || vm.screen == Screen.Multiview
         if (vm.clockMode == "always" || (vm.clockMode == "menus" && !playing)) {
             com.matchday.tv.ui.ScreenClock(Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 22.dp))
         }
         vm.kidsStop?.let { com.matchday.tv.ui.KidsStopOverlay(vm, it) }
         if (vm.shouldOfferUpdate() && vm.pinRequest == null) com.matchday.tv.ui.UpdateOffer(vm)
+        if (vm.multiviewWarning) com.matchday.tv.ui.MultiviewWarning(vm)
         vm.pinRequest?.let { req -> com.matchday.tv.ui.PinPad(req.title, onCancel = { vm.pinRequest = null }, onDone = req.onDone) }
         vm.sleepWarning?.let { text ->
             Column(
@@ -241,7 +243,7 @@ private fun Screens(vm: AppViewModel) {
     ) { screen -> ScreenFor(vm, screen) }
 }
 
-private val instantScreens = setOf(Screen.Player, Screen.VodPlayer, Screen.Loading, Screen.RecordingPlayer, Screen.Catchup)
+private val instantScreens = setOf(Screen.Player, Screen.VodPlayer, Screen.Loading, Screen.RecordingPlayer, Screen.Catchup, Screen.Multiview)
 private val pageScreens = setOf(Screen.MovieDetails, Screen.SeriesDetails, Screen.Watchlist, Screen.Categories, Screen.EditSubscription)
 
 /** Quick fades between sections, a short slide for pages opened from them; video always cuts straight in. */
@@ -291,5 +293,6 @@ private fun ScreenFor(vm: AppViewModel, screen: Screen) {
         Screen.SeriesDetails -> SeriesDetailsScreen(vm)
         Screen.VodPlayer -> VodPlayerScreen(vm)
         Screen.Player -> PlayerScreen(vm)
+        Screen.Multiview -> com.matchday.tv.ui.MultiviewScreen(vm)
     }
 }

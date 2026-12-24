@@ -264,6 +264,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autoUpdate", true)
         set(value) = sp.edit().putBoolean("autoUpdate", value).apply()
 
+    /** Not copied between devices: each one should see its own warning first. */
+    var multiview: Boolean
+        get() = sp.getBoolean("multiview", false)
+        set(value) = sp.edit().putBoolean("multiview", value).apply()
+
+    /** Multiview: one channel in the corner of the other, rather than side by side. */
+    var multiCorner: Boolean
+        get() = sp.getBoolean("multiCorner", false)
+        set(value) = sp.edit().putBoolean("multiCorner", value).apply()
+
     var animations: Boolean
         // Off for new installs; anyone who already had ShedTV keeps what they had.
         get() = if (sp.contains("animations")) sp.getBoolean("animations", false) else sp.contains("subscriptions")

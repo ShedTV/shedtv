@@ -471,7 +471,10 @@ fun PlayerScreen(vm: AppViewModel) {
             exit = androidx.compose.animation.slideOutHorizontally { it } + fadeOut(),
             modifier = Modifier.align(Alignment.CenterEnd),
         ) {
-            TrackMenu(vm, player, onLastChannel = { vm.lastChannel() }, recordChannel = channel) {
+            TrackMenu(
+                vm, player, onLastChannel = { vm.lastChannel() }, recordChannel = channel,
+                extraActions = if (vm.multiviewAvailable) listOf(MenuAction("◫  Multiview: add a channel") { vm.openMultiview(channel) }) else emptyList(),
+            ) {
                 menuOpen = false
                 runCatching { focus.requestFocus() }
             }
@@ -572,7 +575,7 @@ private fun RecentStrip(
 /** Slim channel list down the left of the picture; the match keeps playing behind it.
  *  Left from the channels opens the category list; OK or Right on a category shows its channels. */
 @Composable
-private fun ChannelListPanel(
+internal fun ChannelListPanel(
     vm: AppViewModel,
     categoryId: String,
     showCategories: Boolean,
