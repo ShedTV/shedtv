@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
@@ -75,6 +77,8 @@ import kotlinx.coroutines.delay
 private const val OVERLAY_TIMEOUT_MS = 5_000L
 private const val MAX_RETRIES = 5
 private const val LIVE_EDGE_MS = 20_000L
+/** How long a channel has to play before it counts as watched, so flicking past one doesn't. */
+private const val WATCHED_AFTER_MS = 10_000L
 
 @AndroidXOptIn(UnstableApi::class)
 @Composable
@@ -113,6 +117,15 @@ fun PlayerScreen(vm: AppViewModel) {
     var showCategories by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     val player = live.player
+
+    // The last channels watched, along the bottom while the channel list is open.
+    val recents by produceState(emptyList<com.matchday.tv.data.Channel>(), listOpen, channel.uid) {
+        if (listOpen) value = vm.recentChannels()
+    }
+    val recentFocus = remember { FocusRequester() }
+    var inRecents by remember { mutableStateOf(false) }
+    /** The channel list row that last had the highlight, so Left from the recent channels goes back to it. */
+    val listRow = remember { arrayOfNulls<FocusRequester>(1) }
 
     fun poke() {
         showOverlay = true
@@ -160,8 +173,8 @@ fun PlayerScreen(vm: AppViewModel) {
         player.addListener(listener)
         onDispose {
             player.removeListener(listener)
-            // Hand back to the preview (muted) or let the app close the connection.
-            live.setMuted(true)
+            // Hand back to the preview (muted unless its sound is on) or let the app close the connection.
+            live.setMuted(!(vm.previewEnabled && vm.previewSound))
             if (vm.stay50Hz) FrameRateMatcher.match(activity, 50f) else FrameRateMatcher.reset(activity)
         }
     }
@@ -195,6 +208,12 @@ fun PlayerScreen(vm: AppViewModel) {
         retries = 0
         vm.loadEpg(channel)
         poke()
+    }
+
+    LaunchedEffect(channel.uid, status == null) {
+        if (status != null) return@LaunchedEffect
+        delay(WATCHED_AFTER_MS)
+        vm.noteWatched(channel)
     }
 
     // A stream stuck buffering counts as failed: move to a backup if there is one.
@@ -300,10 +319,15 @@ fun PlayerScreen(vm: AppViewModel) {
                     }
                 }
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                // While the channel list is open, it gets the remote (Right closes it).
+                // While the channel list is open, it gets the remote. Right goes to the recent channels, or closes it if there are none.
                 if (menuOpen) return@onPreviewKeyEvent false
                 if (listOpen) {
+                    if (inRecents) return@onPreviewKeyEvent false
                     if (event.key.nativeKeyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT && !showCategories) {
+                        if (recents.isNotEmpty()) {
+                            runCatching { recentFocus.requestFocus() }
+                            return@onPreviewKeyEvent true
+                        }
                         listOpen = false
                         browseCategory = null
                         runCatching { focus.requestFocus() }
@@ -388,6 +412,17 @@ fun PlayerScreen(vm: AppViewModel) {
             )
         }
 
+        // Darkens the bottom of the picture behind the recent channels: full width and under the list, so there's no edge between them.
+        AnimatedVisibility(
+            visible = listOpen && recents.isNotEmpty(),
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            Box(Modifier.fillMaxWidth().height(190.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD907090C), Color(0xF007090C)))))
+        }
+
         AnimatedVisibility(
             visible = listOpen,
             enter = androidx.compose.animation.slideInHorizontally { -it } + fadeIn(),
@@ -399,9 +434,30 @@ fun PlayerScreen(vm: AppViewModel) {
                 showCategories = showCategories,
                 onShowCategories = { showCategories = it },
                 onBrowse = { browseCategory = it; showCategories = false },
+                hasRecents = recents.isNotEmpty(),
+                focusedRow = listRow,
             ) { catId, ch ->
                 if (catId == vm.playingCategoryId) vm.playAt(vm.playlist.indexOfFirst { it.uid == ch.uid })
                 else vm.playFromCategory(catId, ch)
+                listOpen = false
+                browseCategory = null
+                showCategories = false
+                runCatching { focus.requestFocus() }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = listOpen && recents.isNotEmpty(),
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(start = CHANNEL_LIST_WIDTH),
+        ) {
+            RecentStrip(
+                vm, recents, first = recentFocus,
+                onFocus = { inRecents = it },
+                onLeave = { runCatching { listRow[0]?.requestFocus() } },
+            ) { ch ->
+                vm.playRecent(ch)
                 listOpen = false
                 browseCategory = null
                 showCategories = false
@@ -454,6 +510,68 @@ fun PlayerScreen(vm: AppViewModel) {
     }
 }
 
+private val CHANNEL_LIST_WIDTH = 420.dp
+
+/** The last channels you watched, along the bottom beside the channel list: Right from the list, then OK to switch. */
+@Composable
+private fun RecentStrip(
+    vm: AppViewModel,
+    channels: List<com.matchday.tv.data.Channel>,
+    first: FocusRequester,
+    onFocus: (Boolean) -> Unit,
+    onLeave: () -> Unit,
+    onPick: (com.matchday.tv.data.Channel) -> Unit,
+) {
+    val now = rememberNow()
+    DisposableEffect(Unit) { onDispose { onFocus(false) } }
+    Column(
+        Modifier.fillMaxWidth()
+            .padding(bottom = 24.dp)
+            .onFocusChanged { onFocus(it.hasFocus) },
+    ) {
+        Text("RECENT CHANNELS", color = Palette.Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+            modifier = Modifier.padding(start = 8.dp, bottom = 4.dp))
+        androidx.compose.foundation.lazy.LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 8.dp, end = 36.dp, top = 6.dp, bottom = 6.dp),
+        ) {
+            items(channels.size, key = { channels[it].uid }) { i ->
+                val ch = channels[i]
+                LaunchedEffect(ch.uid) { vm.loadEpg(ch) }
+                val (nowProg, _) = vm.programmesFor(ch).nowAndNext(now)
+                FocusTile(
+                    onClick = { onPick(ch) }, corner = 10.dp, focusedScale = 1.03f,
+                    modifier = Modifier.width(168.dp)
+                        .background(Color(0xE616202A), RoundedCornerShape(10.dp))
+                        .then(if (i == 0) Modifier.focusRequester(first) else Modifier)
+                        .onPreviewKeyEvent { e ->
+                            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (e.key.nativeKeyCode) {
+                                AndroidKeyEvent.KEYCODE_DPAD_LEFT -> if (i == 0) { onLeave(); true } else false
+                                // Stay on the strip: only Left (from the first) and Back leave it.
+                                AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> i == channels.lastIndex
+                                AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN -> true
+                                else -> false
+                            }
+                        },
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ChannelLogo(ch, 30)
+                            Text(vm.channelLabel(ch), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(nowProg?.title ?: "", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = androidx.tv.material3.LocalContentColor.current.copy(alpha = 0.7f))
+                        // Always there, so every card is the same height.
+                        ProgressBar(nowProg?.progress(now) ?: 0f, Modifier.fillMaxWidth(), height = 3.dp,
+                            track = if (nowProg != null) Palette.Divider else Color.Transparent)
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Slim channel list down the left of the picture; the match keeps playing behind it.
  *  Left from the channels opens the category list; OK or Right on a category shows its channels. */
 @Composable
@@ -463,6 +581,8 @@ internal fun ChannelListPanel(
     showCategories: Boolean,
     onShowCategories: (Boolean) -> Unit,
     onBrowse: (String) -> Unit,
+    hasRecents: Boolean,
+    focusedRow: Array<FocusRequester?>,
     onPick: (String, com.matchday.tv.data.Channel) -> Unit,
 ) {
     val now = rememberNow()
@@ -473,7 +593,7 @@ internal fun ChannelListPanel(
     val startIndex = list.indexOfFirst { it.uid == playingUid }.coerceAtLeast(0)
     val catName = vm.categoryList.firstOrNull { it.id == categoryId }?.name ?: "Channels"
     Column(
-        Modifier.fillMaxHeight().width(420.dp)
+        Modifier.fillMaxHeight().width(CHANNEL_LIST_WIDTH)
             .background(Brush.horizontalGradient(listOf(Color(0xF507090C), Color(0xE607090C), Color(0x0007090C))))
             .padding(start = 24.dp, top = 22.dp, end = 40.dp),
     ) {
@@ -514,7 +634,7 @@ internal fun ChannelListPanel(
         } else {
             Text("◀ " + catName.uppercase(), color = Palette.Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
                 modifier = Modifier.touchTap({ onShowCategories(true) }))
-            Text("OK to watch  ·  ◀ categories  ·  Back or ▶ to close", color = Palette.TextMuted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 10.dp))
+            Text(if (hasRecents) "OK to watch  ·  ◀ categories  ·  ▶ recent  ·  Back to close" else "OK to watch  ·  ◀ categories  ·  Back or ▶ to close", color = Palette.TextMuted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 10.dp))
             val state = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (startIndex - 4).coerceAtLeast(0))
             val current = remember(categoryId) { FocusRequester() }
             LaunchedEffect(categoryId) { delay(60); runCatching { current.requestFocus() } }
@@ -545,11 +665,14 @@ internal fun ChannelListPanel(
                     val ch = list[i]
                     val playing = ch.uid == playingUid
                     LaunchedEffect(ch.streamId) { vm.loadEpg(ch) }
+                    val row = remember { FocusRequester() }
                     val (nowProg, _) = vm.programmesFor(ch).nowAndNext(now)
                     FocusTile(
                         onClick = { onPick(categoryId, ch) }, selected = playing, corner = 10.dp, focusedScale = 1.02f,
                         modifier = Modifier.fillMaxWidth().then(if (i == startIndex) Modifier.focusRequester(current) else Modifier)
                             .then(if (i == loopTarget) Modifier.focusRequester(loopFocus) else Modifier)
+                            .focusRequester(row)
+                            .onFocusChanged { if (it.hasFocus) focusedRow[0] = row }
                             .onPreviewKeyEvent { e ->
                                 if (e.type != KeyEventType.KeyDown || list.size < 2) return@onPreviewKeyEvent false
                                 when {
@@ -640,7 +763,7 @@ private fun Overlay(vm: AppViewModel, videoInfo: String, sourceLabel: String, re
             }
             Spacer(Modifier.height(2.dp))
             Text(
-                "OK channel list  ·  ▲▼ channel  ·  " + (if (rewindLabel.isNotEmpty()) "◀ ▶ 15s  ·  ◀◀ ▶▶ 1 min  ·  ⏯ pause  ·  hold OK options" else "◀◀ last channel  ·  hold OK options") +
+                "OK channels and recent  ·  ▲▼ channel  ·  " + (if (rewindLabel.isNotEmpty()) "◀ ▶ 15s  ·  ◀◀ ▶▶ 1 min  ·  ⏯ pause  ·  hold OK options" else "◀◀ last channel  ·  hold OK options") +
                     (if (sourceLabel.isNotEmpty()) "  ·  ▶▶ at live: switch source" else "") + "  ·  Back hide",
                 color = Palette.TextMuted, fontSize = 12.sp,
             )

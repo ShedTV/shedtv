@@ -60,6 +60,7 @@ import com.matchday.tv.AppViewModel
 import com.matchday.tv.Screen
 import com.matchday.tv.data.Channel
 import com.matchday.tv.data.EpgEntry
+import com.matchday.tv.isUpcoming
 import kotlinx.coroutines.launch
 
 private const val MIN = 60_000L
@@ -190,6 +191,10 @@ fun GuideScreen(vm: AppViewModel) {
     fun closeMenu() { menuFor = null; runCatching { gridFocus.requestFocus() } }
     var renamingChannel by remember { mutableStateOf<Channel?>(null) }
     BackHandler(enabled = menuFor != null) { closeMenu() }
+    // Moving a favourite: Up and Down move it, OK or Back puts it down.
+    var moving by remember { mutableStateOf<Channel?>(null) }
+    LaunchedEffect(vm.selectedCategoryId) { moving = null }
+    BackHandler(enabled = moving != null && menuFor == null) { moving = null }
     fun record(ch: Channel, entry: com.matchday.tv.data.EpgEntry?) {
         val t = System.currentTimeMillis()
         when {
@@ -276,6 +281,22 @@ fun GuideScreen(vm: AppViewModel) {
                             val blocks = rowBlocks(ch)
                             val cur = selectedIn(blocks) ?: return@onPreviewKeyEvent false
                             val okKey = e.key.nativeKeyCode.let { it == AndroidKeyEvent.KEYCODE_DPAD_CENTER || it == AndroidKeyEvent.KEYCODE_ENTER }
+                            if (moving?.uid == ch.uid) {
+                                // Every key is ours while moving, so OK can't also start the channel.
+                                val down = e.type == KeyEventType.KeyDown
+                                when (e.key.nativeKeyCode) {
+                                    AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN -> if (down) {
+                                        val d = if (e.key.nativeKeyCode == AndroidKeyEvent.KEYCODE_DPAD_UP) -1 else 1
+                                        vm.moveFavourite(ch, d)
+                                        row = (row + d).mod(channels.size)
+                                        vm.lastFocusedChannelId = ch.uid
+                                    }
+                                    AndroidKeyEvent.KEYCODE_MENU -> if (down) { moving = null; menuFor = ch to cur }
+                                    AndroidKeyEvent.KEYCODE_BACK -> return@onPreviewKeyEvent false
+                                    else -> if (okKey && !down) moving = null
+                                }
+                                return@onPreviewKeyEvent true
+                            }
                             if (okKey && e.type == KeyEventType.KeyDown) {
                                 if (e.nativeKeyEvent.repeatCount == 0) okDown = true
                                 else if (okDown) { okDown = false; swallowOk = true; menuFor = ch to cur }
@@ -419,10 +440,12 @@ fun GuideScreen(vm: AppViewModel) {
                                     blocks = visible,
                                     selected = if (index == row && gridFocused == 1) selectedBlock else null,
                                     rowSelected = index == row,
+                                    moving = moving?.uid == ch.uid,
                                     now = now,
                                     x = ::x,
                                     windowStart = windowStart,
                                     windowEnd = windowEnd,
+                                    hasReminder = { b -> b.entry?.let { vm.hasReminder(ch, it) } == true },
                                     onTapBlock = { b ->
                                         val already = index == row && selectedBlock?.start == b.start && gridFocused == 1
                                         row = index
@@ -457,6 +480,9 @@ fun GuideScreen(vm: AppViewModel) {
             val entry = block.entry
             val t = System.currentTimeMillis()
             val actions = buildList {
+                if (entry != null && entry.isUpcoming(t)) {
+                    add(MenuAction(if (vm.hasReminder(ch, entry)) "⏰  Remove reminder" else "⏰  Remind me when it starts") { vm.toggleReminder(ch, entry) })
+                }
                 vm.previewChannel()?.takeIf { it.uid != ch.uid }?.let { pc -> add(MenuAction("▶  Back to ${vm.channelLabel(pc)}") { vm.watchPreview() }) }
                 if (entry != null && vm.canCatchUp(ch, entry, t)) {
                     add(MenuAction(if (entry.end > t) "⟲  Watch from the start" else "⟲  Watch") { vm.lastFocusedChannelId = ch.uid; vm.playCatchup(ch, entry, Screen.Guide) })
@@ -472,6 +498,9 @@ fun GuideScreen(vm: AppViewModel) {
                 if (ch.hasArchive && windowStart >= floorHalfHour(t)) add(MenuAction("⟲  Earlier programmes (catch-up)") { lookBack() })
                 if (windowStart < floorHalfHour(t)) add(MenuAction("▶  Back to now") { windowStart = floorHalfHour(System.currentTimeMillis()); anchor = System.currentTimeMillis() })
                 add(MenuAction(if (vm.isFavourite(ch)) "★  Remove from favourites" else "☆  Add to favourites") { vm.toggleFavourite(ch) })
+                if (vm.selectedCategoryId == com.matchday.tv.CATEGORY_FAVOURITES && vm.isFavourite(ch) && channels.size > 1) {
+                    add(MenuAction("⇅  Move") { moving = ch; row = channels.indexOfFirst { it.uid == ch.uid }.coerceAtLeast(0) })
+                }
                 if (vm.canRename(ch)) {
                     add(MenuAction("✎  Rename channel") { renamingChannel = ch })
                     if (vm.isRenamed(ch)) add(MenuAction("↺  Reset to original name") { vm.resetChannelName(ch) })
@@ -531,7 +560,7 @@ private fun GuideHeader(vm: AppViewModel, channel: Channel?, block: Block?, now:
             val cat = vm.categoryList.firstOrNull { it.id == vm.selectedCategoryId }?.name.orEmpty()
             Text(categoryLabel(cat), color = Palette.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             vm.guideStatus?.let { Text(it, color = Palette.TextMuted, fontSize = 12.sp, maxLines = 2) }
-            Text("◀ at now: categories  ·  hold OK: options" + if (channel?.hasArchive == true) " & catch-up" else "", color = Palette.TextMuted, fontSize = 11.sp)
+            Text("◀ at now: categories  ·  hold OK: options" + if (block?.entry?.isUpcoming(now) == true) " & reminder" else if (channel?.hasArchive == true) " & catch-up" else "", color = Palette.TextMuted, fontSize = 11.sp)
         }
     }
 }
@@ -542,10 +571,12 @@ private fun GuideRow(
     blocks: List<Block>,
     selected: Block?,
     rowSelected: Boolean,
+    moving: Boolean = false,
     now: Long,
     x: (Long) -> Dp,
     windowStart: Long,
     windowEnd: Long,
+    hasReminder: (Block) -> Boolean = { false },
     onTapBlock: (Block) -> Unit = {},
     onHoldBlock: (Block) -> Unit = {},
     onTapChannel: () -> Unit = {},
@@ -566,7 +597,8 @@ private fun GuideRow(
             Text(channel.num.toString(), color = Palette.TextMuted, fontSize = 11.sp, modifier = Modifier.width(26.dp))
             ChannelLogo(channel, 28)
             Text(
-                channel.name, color = if (rowSelected) Palette.Accent else Palette.Text, fontSize = 12.sp, lineHeight = 13.sp,
+                if (moving) "⇅ ▲▼ to move · OK when done" else channel.name,
+                color = if (rowSelected) Palette.Accent else Palette.Text, fontSize = 12.sp, lineHeight = 13.sp,
                 fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -604,7 +636,7 @@ private fun GuideRow(
                         b.filler || past -> Palette.TextMuted
                         else -> Palette.Text
                     }
-                    Text((if (catchable) "⟲ " else "") + b.title, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text((if (catchable) "⟲ " else if (b.start > now && hasReminder(b)) "⏰ " else "") + b.title, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (!b.filler && width > 90.dp) {
                         Text(
                             "${formatTime(b.start)} – ${formatTime(b.end)}",

@@ -247,6 +247,8 @@ fun MultiviewScreen(vm: AppViewModel) {
                     showCategories = showCategories,
                     onShowCategories = { showCategories = it },
                     onBrowse = { browseCategory = it; showCategories = false },
+                    hasRecents = false,
+                    focusedRow = remember { arrayOfNulls<FocusRequester>(1) },
                 ) { _, ch -> pick(slot, ch) }
             }
             Column(

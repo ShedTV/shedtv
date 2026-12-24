@@ -230,6 +230,11 @@ class Prefs(context: Context) {
         get() = sp.getString("favouriteOrder", "").orEmpty().split('\u0001').filter { it.isNotEmpty() }
         set(value) = sp.edit().putString("favouriteOrder", value.joinToString("\u0001")).apply()
 
+    /** Live channels you've watched, latest first, across every subscription ("subscription id:stream id"). */
+    var recentChannels: List<String>
+        get() = sp.getString("recentChannels", "").orEmpty().split('\u0001').filter { it.isNotEmpty() }
+        set(value) = sp.edit().putString("recentChannels", value.joinToString("\u0001")).apply()
+
     var useBackups: Boolean
         get() = sp.getBoolean("useBackups", true)
         set(value) = sp.edit().putBoolean("useBackups", value).apply()
@@ -237,6 +242,10 @@ class Prefs(context: Context) {
     var preview: Boolean
         get() = sp.getBoolean("preview", true)
         set(value) = sp.edit().putBoolean("preview", value).apply()
+
+    var previewSound: Boolean
+        get() = sp.getBoolean("previewSound", false)
+        set(value) = sp.edit().putBoolean("previewSound", value).apply()
 
     var stay50Hz: Boolean
         get() = sp.getBoolean("stay50Hz", false)

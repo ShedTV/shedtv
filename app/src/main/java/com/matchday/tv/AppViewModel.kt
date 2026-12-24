@@ -63,6 +63,10 @@ const val CATEGORY_FAVOURITES = "__fav"
 const val CATEGORY_ALL = "__all"
 const val CATEGORY_CATCHUP = "__catchup"
 
+/** Recent channels: how many the strip shows, and how many are remembered (some may be hidden or not loaded). */
+private const val RECENT_SHOWN = 10
+private const val RECENT_KEPT = 30
+
 /** Sleep timer choices that aren't a number of minutes. */
 const val SLEEP_PROGRAMME = -1
 const val SLEEP_EPISODE = -2
@@ -439,6 +443,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     private var lastActive = uptime()
     private var appHidden = false
+    /** Playback was stopped because nobody seems to be watching, and no button has been pressed since. */
+    private var asleep = false
 
     fun chooseInactiveHours(hours: Int) {
         inactiveHours = hours
@@ -463,6 +469,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun userActive(): Boolean {
         val now = uptime()
         lastActive = now
+        asleep = false
         if (sleepWarning == null) return false
         if (sleepAt > 0 && sleepAt - now <= 60_000) {
             setSleepTimer(0)
@@ -477,6 +484,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         sleepWarning = null
         if (shown) {
             lastActive = uptime()
+            asleep = false
             if (sleepAt in 1..lastActive) setSleepTimer(0) // ran out while ShedTV was closed or the TV was asleep
         }
     }
@@ -506,6 +514,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun goToSleep(message: String = "Stopped by the sleep timer.") {
         setSleepTimer(0)
         lastActive = uptime()
+        asleep = true
         live.stop()
         screen = if (offline) Screen.Downloads else Screen.Home
         flash = message
@@ -846,7 +855,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var playingIndex by mutableIntStateOf(0)
         private set
     private var previousIndex: Int? = null
-
+    /** The channel watched before switching to a different list, where [previousIndex] no longer applies. */
+    private var previousChannel: Channel? = null
 
     /** Category ids the user has hidden for this subscription. */
     var hiddenCategories by mutableStateOf<Set<String>>(emptySet())
@@ -1054,6 +1064,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun playFromCategory(categoryId: String, channel: Channel) {
         val list = channelsInCategory(categoryId).ifEmpty { listOf(channel) }
         val idx = list.indexOfFirst { it.uid == channel.uid }.coerceAtLeast(0)
+        previousChannel = currentChannel
         previousIndex = null
         playlist = list
         playingIndex = idx
@@ -1181,6 +1192,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!on && screen != Screen.Player) live.stop()
     }
 
+    /** Whether the preview window plays sound. Off unless the user turns it on. */
+    var previewSound by mutableStateOf(prefs.previewSound)
+        private set
+
+    fun turnPreviewSound(on: Boolean) {
+        previewSound = on
+        prefs.previewSound = on
+        if (screen != Screen.Player) live.setMuted(!on)
+    }
+
     var stay50Hz by mutableStateOf(prefs.stay50Hz)
         private set
 
@@ -1189,7 +1210,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.stay50Hz = on
     }
 
-    /** Muted preview of a channel; keeps going if it's already playing this channel or one of its versions. */
+    /** Preview of a channel (muted unless [previewSound] is on); keeps going if it's already playing this channel or one of its versions. */
     var previewMode by mutableStateOf(prefs.previewMode)
         private set
     fun choosePreviewMode(m: String) { previewMode = m; prefs.previewMode = m }
@@ -1223,7 +1244,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val best = sources.first()
         val url = streamUrl(best) ?: return
         // Record from the start when live rewind is on, so pressing OK keeps rewind with no reconnect.
-        live.start(url, best.uid, rewind = liveRewind, muted = true, userAgent = agentFor(best.subId))
+        live.start(url, best.uid, rewind = liveRewind, muted = !previewSound, userAgent = agentFor(best.subId))
+        useAudioSync(syncKeyFor(channel)) // so the preview's sound lines up as it does full screen
     }
 
     /** Live TV only runs where it can be seen: full screen, or a preview on Live TV / the guide. */
@@ -1319,10 +1341,130 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return (listOf(original) + own.take(5) + elsewhere.take(4)).take(10)
     }
 
-    /** Go straight to a channel from anywhere (kick-off alerts). */
+    /** Go straight to a channel from anywhere (kick-off alerts, reminders). */
     fun jumpToChannel(channel: Channel) {
-        val from = if (screen == Screen.Player || screen == Screen.Multiview || screen == Screen.VodPlayer) returnScreen else screen
+        val from = when (screen) {
+            Screen.Player, Screen.Multiview, Screen.VodPlayer -> returnScreen
+            // Back shouldn't restart what was interrupted.
+            Screen.Catchup -> catchup?.returnTo ?: homeBase()
+            Screen.RecordingPlayer -> Screen.Recordings
+            else -> screen
+        }
         play(channel, from)
+    }
+
+    // ---------- Reminders set from the guide ----------
+    val reminders = Reminders(app)
+
+    private fun reminderKey(channel: Channel, entry: EpgEntry) =
+        Reminder.keyOf(channel.subId ?: activeSubscription?.id ?: "", channel.streamId, entry.start)
+
+    fun hasReminder(channel: Channel, entry: EpgEntry) = reminders.items.isNotEmpty() && reminders.has(reminderKey(channel, entry))
+
+    fun toggleReminder(channel: Channel, entry: EpgEntry) {
+        val key = reminderKey(channel, entry)
+        if (reminders.has(key)) {
+            reminders.remove(key)
+            flash = "Reminder for ${entry.title} removed."
+            return
+        }
+        if (!entry.isUpcoming()) { flash = "${entry.title} has already started."; return }
+        val sub = channel.subId ?: activeSubscription?.id ?: return
+        reminders.add(Reminder(sub, channel.streamId, channel.nameKey, entry.title, entry.start, entry.end))
+        flash = "Reminder set. If ShedTV is open at ${com.matchday.tv.ui.formatTime(entry.start)}, it will change to ${channelLabel(channel)}."
+    }
+
+    /** The reminder's channel, if its subscription has loaded. */
+    private fun reminderChannel(r: Reminder): Channel? {
+        val list = if (r.subId == activeSubscription?.id) allChannels else backups[r.subId]?.channels.orEmpty()
+        return list.firstOrNull { it.streamId == r.streamId && it.nameKey == r.nameKey }
+            ?: list.firstOrNull { it.nameKey == r.nameKey }
+            ?: list.firstOrNull { it.streamId == r.streamId }
+    }
+
+    /** Screens a reminder shouldn't interrupt: signing in, filling in a form, a PIN pad, or Kids mode's "time's up". */
+    private fun reminderMustWait(): Boolean = client == null || appHidden || pinRequest != null || multiviewWarning || kidsStop != null ||
+        screen in setOf(Screen.Login, Screen.Loading, Screen.EditSubscription, Screen.ReceiveSetup, Screen.SendSetup, Screen.KidsSetup)
+
+    private fun isWatching(channel: Channel): Boolean =
+        screen == Screen.Player && currentChannel?.let { cur -> sourcesFor(channel).any { it.uid == cur.uid } } == true
+
+    private fun reminderTick() {
+        val now = System.currentTimeMillis()
+        val open = reminders.popup
+        if (open != null) {
+            when {
+                reminderMustWait() -> reminders.popup = null // comes back afterwards if the programme is still on
+                open.autoSwitch && asleep -> reminders.popup = open.copy(autoSwitch = false)
+                open.autoSwitch && now >= open.reminder.start -> watchReminder()
+                !open.autoSwitch && now >= maxOf(open.shownAt, open.reminder.start) + Reminders.LEAD_MS -> dismissReminder()
+            }
+            return
+        }
+        if (reminders.items.isEmpty() || reminderMustWait()) return
+        for (r in reminders.due(now)) {
+            val ch = reminderChannel(r) ?: continue
+            // Kids mode: only channels it allows.
+            if (kidsMode && (ch.subId != null || ch.categoryId !in kidsLive)) continue
+            if (isWatching(ch)) {
+                reminders.remove(r.key)
+                flash = "${r.title} is starting on this channel."
+                continue
+            }
+            val locked = ch.subId == null && isLocked(ch.categoryId.orEmpty())
+            // Late (ShedTV was closed, or another reminder came first), locked, everyone's asleep, or it could
+            // spoil a recording: ask rather than switch.
+            val auto = now < r.start && !locked && !asleep && recordingConflict(ch) == null
+            reminders.popup = ReminderPopup(r, ch, auto, locked, now)
+            return
+        }
+    }
+
+    /** OK on the pop-up, or its countdown reaching zero. */
+    fun watchReminder() {
+        val p = reminders.popup ?: return
+        dismissReminder()
+        if (p.locked) askPin("Enter your PIN to watch this channel") { jumpToChannel(p.channel) }
+        else jumpToChannel(p.channel)
+    }
+
+    /** Back on the pop-up: stay on what you're watching. */
+    fun dismissReminder() {
+        val p = reminders.popup ?: return
+        reminders.popup = null
+        reminders.remove(p.reminder.key)
+    }
+
+    /** The key the pop-up has taken, until it's let go: the screen underneath mustn't see half a press. */
+    private var reminderHeldKey: Int? = null
+
+    /** The pop-up gets OK and Back first, whatever screen is underneath. True when it used the key. */
+    fun onReminderKey(event: android.view.KeyEvent): Boolean {
+        val code = event.keyCode
+        val down = event.action == android.view.KeyEvent.ACTION_DOWN
+        if (code == reminderHeldKey && !(down && event.repeatCount == 0)) {
+            if (!down) reminderHeldKey = null
+            return true
+        }
+        val p = reminders.popup ?: return false
+        // A press just as it appears was meant for the screen underneath.
+        if (!down || event.repeatCount > 0 || System.currentTimeMillis() - p.shownAt < 800) return false
+        when (code) {
+            android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER -> watchReminder()
+            android.view.KeyEvent.KEYCODE_BACK -> dismissReminder()
+            else -> return false
+        }
+        reminderHeldKey = code
+        return true
+    }
+
+    init {
+        viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(1_000)
+                runCatching { reminderTick() }
+            }
+        }
     }
 
     /** Save a new or edited subscription from the form, then connect to it. */
@@ -1866,6 +2008,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun play(channel: Channel, from: Screen = Screen.Live) {
         returnScreen = from
+        // Switched while watching (a reminder or alert): "Last channel" goes back to what was on.
+        previousChannel = if (screen == Screen.Player) currentChannel else null
         // From the Sport Hub the channel may not be in the current category: zap through everything.
         val list = visibleChannels.takeIf { l -> l.any { it.uid == channel.uid } }
             ?: shownChannels.takeIf { l -> l.any { it.uid == channel.uid } }
@@ -1897,10 +2041,76 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Jump back to the channel watched before the last switch. */
     fun lastChannel() {
-        val prev = previousIndex ?: return
+        val prev = previousIndex ?: run { previousChannel?.let { playRecent(it) }; return }
         previousIndex = playingIndex
         playingIndex = prev
         lastFocusedChannelId = currentChannel?.uid
+    }
+
+    // ---------- Recent channels ----------
+
+    private var recentKeys = prefs.recentChannels
+
+    /** Behind the PIN whenever the lock is on, whichever subscription it comes from. */
+    private fun isLockable(channel: Channel): Boolean {
+        val cat = channel.categoryId.orEmpty()
+        val sub = channel.subId?.takeIf { it != activeSubscription?.id }
+        return if (sub == null) categoryLockedSetting(cat)
+        // Other subscriptions' category names aren't loaded, so go by the channel's own name for adult ones.
+        else cat in prefs.locked(sub) || (lockAdult && isAdultName(channel.providerName))
+    }
+
+    /** Remember a channel as watched. With a PIN set, channels from locked categories are never remembered. */
+    fun noteWatched(channel: Channel) {
+        if (pinSet && isLockable(channel)) return
+        val key = favouriteKey(channel)
+        if (recentKeys.firstOrNull() == key) return
+        recentKeys = (listOf(key) + (recentKeys - key)).take(RECENT_KEPT)
+        prefs.recentChannels = recentKeys
+    }
+
+    /** The last channels you watched, latest first, without the one playing now. Looks them up off the main thread. */
+    suspend fun recentChannels(): List<Channel> {
+        val activeId = activeSubscription?.id ?: ""
+        val playing = currentChannel?.let { favouriteKey(it) }
+        val keys = recentKeys.filter { it != playing }
+        if (keys.isEmpty()) return emptyList()
+        val bySub = keys.groupBy({ it.substringBefore(':') }, { it.substringAfter(':') })
+        val lists = bySub.keys.associateWith { id ->
+            when {
+                id == activeId -> allChannels
+                useBackups && !kidsMode -> backups[id]?.channels.orEmpty()
+                else -> emptyList()
+            }
+        }
+        val found = withContext(Dispatchers.Default) {
+            HashMap<String, Channel>().apply {
+                bySub.forEach { (id, streams) ->
+                    val wanted = streams.toHashSet()
+                    lists[id].orEmpty().forEach { c -> if (c.streamId in wanted) put(id + ":" + c.streamId, c) }
+                }
+            }
+        }
+        return keys.mapNotNull { found[it] }
+            .filter { c -> if (kidsMode) c.categoryId in kidsLive else !pinSet || unlocked || !isLockable(c) }
+            .take(RECENT_SHOWN)
+    }
+
+    /** Switch to a recent channel. Up and down keep following the current list if the channel is in it, otherwise the channel's own. */
+    fun playRecent(channel: Channel) {
+        val here = playlist.indexOfFirst { it.uid == channel.uid }
+        if (here >= 0) { playAt(here); return }
+        val own = channel.categoryId?.takeIf { id -> !isOtherSub(channel) && categoryList.any { it.id == id } }
+        val category = listOfNotNull(own, CATEGORY_FAVOURITES.takeIf { !kidsMode })
+            .firstOrNull { id -> channelsInCategory(id).any { it.uid == channel.uid } }
+        if (category != null) { playFromCategory(category, channel); return }
+        // Not in any list on show (a hidden category, or another subscription's): play it by itself, as Search does.
+        previousChannel = currentChannel
+        previousIndex = null
+        playlist = listOf(channel)
+        playingIndex = 0
+        playingCategoryId = CATEGORY_ALL
+        lastFocusedChannelId = channel.uid
     }
 
     fun streamUrl(channel: Channel): String? {
