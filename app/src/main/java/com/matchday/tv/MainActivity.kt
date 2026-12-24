@@ -56,8 +56,38 @@ import com.matchday.tv.ui.PlayerScreen
 class MainActivity : ComponentActivity() {
     private val appVm: AppViewModel by viewModels()
 
+    override fun onStart() {
+        super.onStart()
+        appVm.appShown(true)
+    }
+
+    // Every button press and touch counts as "still watching". One that answers the "stopping soon"
+    // message does nothing else, so it can't also change channel.
+    private var swallowKey = 0
+    private var swallowTouch = false
+
+    @android.annotation.SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val code = event.keyCode
+        val volume = code == android.view.KeyEvent.KEYCODE_VOLUME_UP || code == android.view.KeyEvent.KEYCODE_VOLUME_DOWN || code == android.view.KeyEvent.KEYCODE_VOLUME_MUTE
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            swallowKey = if (appVm.userActive() && !volume) code else 0
+        }
+        if (swallowKey != 0 && code == swallowKey) {
+            if (event.action == android.view.KeyEvent.ACTION_UP) swallowKey = 0
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) swallowTouch = appVm.userActive()
+        return if (swallowTouch) true else super.dispatchTouchEvent(ev)
+    }
+
     override fun onStop() {
         super.onStop()
+        appVm.appShown(false)
         // Home button or the TV going to sleep: close the provider connection.
         appVm.live.stop()
     }
@@ -139,6 +169,19 @@ private fun App(vm: AppViewModel) {
         vm.kidsStop?.let { com.matchday.tv.ui.KidsStopOverlay(vm, it) }
         if (vm.shouldOfferUpdate() && vm.pinRequest == null) com.matchday.tv.ui.UpdateOffer(vm)
         vm.pinRequest?.let { req -> com.matchday.tv.ui.PinPad(req.title, onCancel = { vm.pinRequest = null }, onDone = req.onDone) }
+        vm.sleepWarning?.let { text ->
+            Column(
+                Modifier.align(Alignment.Center)
+                    .background(Color(0xF207090C), RoundedCornerShape(14.dp))
+                    .border(2.dp, Palette.Accent, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 28.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(text, color = Palette.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("Press any button to keep watching", color = Palette.TextSoft, fontSize = 14.sp)
+            }
+        }
         val flash = vm.flash
         LaunchedEffect(flash) { if (flash != null) { delay(5_000); vm.flash = null } }
         if (flash != null) {
