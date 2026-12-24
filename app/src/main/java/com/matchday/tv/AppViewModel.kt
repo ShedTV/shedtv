@@ -62,6 +62,10 @@ const val CATEGORY_FAVOURITES = "__fav"
 const val CATEGORY_ALL = "__all"
 const val CATEGORY_CATCHUP = "__catchup"
 
+/** Recent channels: how many the strip shows, and how many are remembered (some may be hidden or not loaded). */
+private const val RECENT_SHOWN = 10
+private const val RECENT_KEPT = 30
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = Prefs(app)
@@ -732,7 +736,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var playingIndex by mutableIntStateOf(0)
         private set
     private var previousIndex: Int? = null
-
+    /** The channel watched before switching to a different list, where [previousIndex] no longer applies. */
+    private var previousChannel: Channel? = null
 
     /** Category ids the user has hidden for this subscription. */
     var hiddenCategories by mutableStateOf<Set<String>>(emptySet())
@@ -940,6 +945,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun playFromCategory(categoryId: String, channel: Channel) {
         val list = channelsInCategory(categoryId).ifEmpty { listOf(channel) }
         val idx = list.indexOfFirst { it.uid == channel.uid }.coerceAtLeast(0)
+        previousChannel = currentChannel
         previousIndex = null
         playlist = list
         playingIndex = idx
@@ -1712,6 +1718,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         playingIndex = list.indexOfFirst { it.uid == channel.uid }.coerceAtLeast(0)
         playingCategoryId = if (list === visibleChannels) selectedCategoryId else CATEGORY_ALL
         previousIndex = null
+        previousChannel = null
         lastFocusedChannelId = channel.uid
         screen = Screen.Player
     }
@@ -1734,10 +1741,76 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Jump back to the channel watched before the last switch. */
     fun lastChannel() {
-        val prev = previousIndex ?: return
+        val prev = previousIndex ?: run { previousChannel?.let { playRecent(it) }; return }
         previousIndex = playingIndex
         playingIndex = prev
         lastFocusedChannelId = currentChannel?.uid
+    }
+
+    // ---------- Recent channels ----------
+
+    private var recentKeys = prefs.recentChannels
+
+    /** Behind the PIN whenever the lock is on, whichever subscription it comes from. */
+    private fun isLockable(channel: Channel): Boolean {
+        val cat = channel.categoryId.orEmpty()
+        val sub = channel.subId?.takeIf { it != activeSubscription?.id }
+        return if (sub == null) categoryLockedSetting(cat)
+        // Other subscriptions' category names aren't loaded, so go by the channel's own name for adult ones.
+        else cat in prefs.locked(sub) || (lockAdult && isAdultName(channel.providerName))
+    }
+
+    /** Remember a channel as watched. With a PIN set, channels from locked categories are never remembered. */
+    fun noteWatched(channel: Channel) {
+        if (pinSet && isLockable(channel)) return
+        val key = favouriteKey(channel)
+        if (recentKeys.firstOrNull() == key) return
+        recentKeys = (listOf(key) + (recentKeys - key)).take(RECENT_KEPT)
+        prefs.recentChannels = recentKeys
+    }
+
+    /** The last channels you watched, latest first, without the one playing now. Looks them up off the main thread. */
+    suspend fun recentChannels(): List<Channel> {
+        val activeId = activeSubscription?.id ?: ""
+        val playing = currentChannel?.let { favouriteKey(it) }
+        val keys = recentKeys.filter { it != playing }
+        if (keys.isEmpty()) return emptyList()
+        val bySub = keys.groupBy({ it.substringBefore(':') }, { it.substringAfter(':') })
+        val lists = bySub.keys.associateWith { id ->
+            when {
+                id == activeId -> allChannels
+                useBackups && !kidsMode -> backups[id]?.channels.orEmpty()
+                else -> emptyList()
+            }
+        }
+        val found = withContext(Dispatchers.Default) {
+            HashMap<String, Channel>().apply {
+                bySub.forEach { (id, streams) ->
+                    val wanted = streams.toHashSet()
+                    lists[id].orEmpty().forEach { c -> if (c.streamId in wanted) put(id + ":" + c.streamId, c) }
+                }
+            }
+        }
+        return keys.mapNotNull { found[it] }
+            .filter { c -> if (kidsMode) c.categoryId in kidsLive else !pinSet || unlocked || !isLockable(c) }
+            .take(RECENT_SHOWN)
+    }
+
+    /** Switch to a recent channel. Up and down keep following the current list if the channel is in it, otherwise the channel's own. */
+    fun playRecent(channel: Channel) {
+        val here = playlist.indexOfFirst { it.uid == channel.uid }
+        if (here >= 0) { playAt(here); return }
+        val own = channel.categoryId?.takeIf { id -> !isOtherSub(channel) && categoryList.any { it.id == id } }
+        val category = listOfNotNull(own, CATEGORY_FAVOURITES.takeIf { !kidsMode })
+            .firstOrNull { id -> channelsInCategory(id).any { it.uid == channel.uid } }
+        if (category != null) { playFromCategory(category, channel); return }
+        // Not in any list on show (a hidden category, or another subscription's): play it by itself, as Search does.
+        previousChannel = currentChannel
+        previousIndex = null
+        playlist = listOf(channel)
+        playingIndex = 0
+        playingCategoryId = CATEGORY_ALL
+        lastFocusedChannelId = channel.uid
     }
 
     fun streamUrl(channel: Channel): String? {

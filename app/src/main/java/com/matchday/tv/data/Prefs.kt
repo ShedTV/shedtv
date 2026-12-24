@@ -216,6 +216,11 @@ class Prefs(context: Context) {
         get() = sp.getString("favouriteOrder", "").orEmpty().split('\u0001').filter { it.isNotEmpty() }
         set(value) = sp.edit().putString("favouriteOrder", value.joinToString("\u0001")).apply()
 
+    /** Live channels you've watched, latest first, across every subscription ("subscription id:stream id"). */
+    var recentChannels: List<String>
+        get() = sp.getString("recentChannels", "").orEmpty().split('\u0001').filter { it.isNotEmpty() }
+        set(value) = sp.edit().putString("recentChannels", value.joinToString("\u0001")).apply()
+
     var useBackups: Boolean
         get() = sp.getBoolean("useBackups", true)
         set(value) = sp.edit().putBoolean("useBackups", value).apply()
