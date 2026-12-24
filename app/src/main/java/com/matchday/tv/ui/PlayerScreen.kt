@@ -173,8 +173,8 @@ fun PlayerScreen(vm: AppViewModel) {
         player.addListener(listener)
         onDispose {
             player.removeListener(listener)
-            // Hand back to the preview (muted) or let the app close the connection.
-            live.setMuted(true)
+            // Hand back to the preview (muted unless its sound is on) or let the app close the connection.
+            live.setMuted(!(vm.previewEnabled && vm.previewSound))
             if (vm.stay50Hz) FrameRateMatcher.match(activity, 50f) else FrameRateMatcher.reset(activity)
         }
     }
