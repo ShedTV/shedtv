@@ -1990,6 +1990,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun play(channel: Channel, from: Screen = Screen.Live) {
         returnScreen = from
+        // Switched while watching (a reminder or alert): "Last channel" goes back to what was on.
+        previousChannel = if (screen == Screen.Player) currentChannel else null
         // From the Sport Hub the channel may not be in the current category: zap through everything.
         val list = visibleChannels.takeIf { l -> l.any { it.uid == channel.uid } }
             ?: shownChannels.takeIf { l -> l.any { it.uid == channel.uid } }
@@ -1999,7 +2001,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         playingIndex = list.indexOfFirst { it.uid == channel.uid }.coerceAtLeast(0)
         playingCategoryId = if (list === visibleChannels) selectedCategoryId else CATEGORY_ALL
         previousIndex = null
-        previousChannel = null
         lastFocusedChannelId = channel.uid
         screen = Screen.Player
     }
