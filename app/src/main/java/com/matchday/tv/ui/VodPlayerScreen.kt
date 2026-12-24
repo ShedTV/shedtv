@@ -137,7 +137,8 @@ fun VodPlayerScreen(vm: AppViewModel) {
                     Player.STATE_READY -> status = null
                     Player.STATE_ENDED -> {
                         save()
-                        if (item?.upNext?.isNotEmpty() == true) upNextIn = 5 else vm.closePlayer()
+                        if (vm.sleepChoice == com.matchday.tv.SLEEP_EPISODE) vm.goToSleep()
+                        else if (item?.upNext?.isNotEmpty() == true) upNextIn = 5 else vm.closePlayer()
                     }
                     else -> Unit
                 }
@@ -155,6 +156,7 @@ fun VodPlayerScreen(vm: AppViewModel) {
             save()
             player.removeListener(listener)
             player.release()
+            if (vm.sleepChoice == com.matchday.tv.SLEEP_EPISODE) vm.setSleepTimer(0) // it was for this episode only
             if (vm.stay50Hz) FrameRateMatcher.match(activity, 50f) else FrameRateMatcher.reset(activity)
         }
     }
@@ -310,7 +312,7 @@ fun VodPlayerScreen(vm: AppViewModel) {
             exit = androidx.compose.animation.slideOutHorizontally { it } + fadeOut(),
             modifier = Modifier.align(Alignment.CenterEnd),
         ) {
-            TrackMenu(vm, player, onLastChannel = null) {
+            TrackMenu(vm, player, onLastChannel = null, episode = current.kind == "episode") {
                 menuOpen = false
                 runCatching { focus.requestFocus() }
             }
