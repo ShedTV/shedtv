@@ -15,6 +15,8 @@ class EpgRepository(private val context: Context) {
         subscriptionId: String,
         channelIds: Set<String>,
         force: Boolean,
+        /** Guide id and title: listings to keep for the whole week, not just the next day and a half. */
+        keep: (String, String) -> Boolean = { _, _ -> false },
         progress: suspend (String) -> Unit,
     ): Map<String, List<EpgEntry>> = withContext(Dispatchers.IO) {
         val file = File(context.cacheDir, "guide-$subscriptionId.xml")
@@ -26,7 +28,7 @@ class EpgRepository(private val context: Context) {
         }
         progress("Reading TV guide…")
         val now = System.currentTimeMillis()
-        XmltvParser.parse(file, channelIds, from = now - PAST_MS, to = now + WEEK_MS, fullUntil = now + FUTURE_MS)
+        XmltvParser.parse(file, channelIds, from = now - PAST_MS, to = now + WEEK_MS, fullUntil = now + FUTURE_MS, keep = keep)
     }
 
     private fun download(url: String, target: File) {

@@ -216,6 +216,10 @@ class Prefs(context: Context) {
         get() = sp.getInt("inactiveHours", 0)
         set(value) = sp.edit().putInt("inactiveHours", value).apply()
 
+    /** Connections a subscription allows, from its last sign-in; 1 when unknown, to be safe. */
+    fun maxConnections(subId: String): Int = sp.getInt("maxConnections_$subId", 1).coerceAtLeast(1)
+    fun setMaxConnections(subId: String, n: Int) = sp.edit().putInt("maxConnections_$subId", n).apply()
+
     /** The day ("yyyymmdd") this subscription's "runs out soon" message last showed. */
     fun expiryWarned(subId: String): String? = sp.getString("expiryWarned_$subId", null)
     fun setExpiryWarned(subId: String, day: String) = sp.edit().putString("expiryWarned_$subId", day).apply()

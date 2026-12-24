@@ -195,7 +195,7 @@ fun GuideScreen(vm: AppViewModel) {
         when {
             vm.recordingFor(ch) != null -> vm.flash = "Already recording ${vm.channelLabel(ch)}."
             entry != null && entry.isOn(t) -> vm.startRecording(ch, entry.title, entry.end + 15 * 60_000)
-            entry != null && entry.start > t -> vm.flash = "Recording future programmes is coming in the next update."
+            entry != null && entry.start > t -> vm.toggleScheduled(ch, entry)
             else -> vm.flash = "Pick a programme that's on now to record it."
         }
     }
@@ -423,6 +423,7 @@ fun GuideScreen(vm: AppViewModel) {
                                     x = ::x,
                                     windowStart = windowStart,
                                     windowEnd = windowEnd,
+                                    willRecord = { b -> vm.recordingEnabled && b.entry?.let { vm.scheduledFor(ch, it) } != null },
                                     onTapBlock = { b ->
                                         val already = index == row && selectedBlock?.start == b.start && gridFocused == 1
                                         row = index
@@ -466,7 +467,10 @@ fun GuideScreen(vm: AppViewModel) {
                     when {
                         active != null -> add(MenuAction("■  Stop recording") { com.matchday.tv.record.RecorderManager.stop(active.id) })
                         entry != null && entry.isOn(t) -> add(MenuAction("●  Record (to ${formatTime(entry.end + 15 * 60_000)})") { record(ch, entry) })
-                        entry != null && entry.start > t -> add(MenuAction("●  Record (next update)") { record(ch, entry) })
+                        entry != null && entry.start > t -> add(MenuAction(if (vm.scheduledFor(ch, entry) != null) "✕  Don't record this" else "●  Record this") { record(ch, entry) })
+                    }
+                    if (entry != null && entry.end > t && vm.canRecordSeries(ch)) {
+                        add(MenuAction(if (vm.seriesRule(ch, entry) != null) "✕  Stop recording every episode" else "●  Record every episode") { vm.toggleSeries(ch, entry) })
                     }
                 }
                 if (ch.hasArchive && windowStart >= floorHalfHour(t)) add(MenuAction("⟲  Earlier programmes (catch-up)") { lookBack() })
@@ -545,6 +549,7 @@ private fun GuideRow(
     x: (Long) -> Dp,
     windowStart: Long,
     windowEnd: Long,
+    willRecord: (Block) -> Boolean = { false },
     onTapBlock: (Block) -> Unit = {},
     onHoldBlock: (Block) -> Unit = {},
     onTapChannel: () -> Unit = {},
@@ -603,7 +608,7 @@ private fun GuideRow(
                         b.filler || past -> Palette.TextMuted
                         else -> Palette.Text
                     }
-                    Text((if (catchable) "⟲ " else "") + b.title, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text((if (catchable) "⟲ " else if (!past && willRecord(b)) "● " else "") + b.title, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (!b.filler && width > 90.dp) {
                         Text(
                             "${formatTime(b.start)} – ${formatTime(b.end)}",

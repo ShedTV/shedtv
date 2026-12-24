@@ -490,7 +490,7 @@ private fun PlaybackSettings(vm: AppViewModel) {
 private fun SavingSettings(vm: AppViewModel) {
     ToggleRow(
         "Recording",
-        "Record live TV from the player or the guide (hold OK, or press ☰). If the stream glitches, ShedTV keeps going: it reconnects, tries another version of the channel, then your other subscriptions, and notes any gaps.",
+        "Record live TV from the player or the guide (hold OK, or press ☰): what's on now, something later, or every episode of a show. Later ones start by themselves, even with ShedTV closed, as long as the device is plugged in and online. If the stream glitches, ShedTV keeps going: it reconnects, tries another version of the channel, then your other subscriptions, and notes any gaps.",
         "Uses about 3 GB per hour of HD. Recording uses a connection, so on one-connection subscriptions you can only watch what's being recorded. Works best on a Shield or box with a USB drive.",
         tag = "Uses storage", on = vm.recordingEnabled,
     ) { vm.turnRecording(it) }

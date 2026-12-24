@@ -132,6 +132,20 @@ object RecorderManager {
         jobs[id]?.requestStop()
     }
 
+    /** True while it's really recording here (a list read back after a restart may still say so). */
+    fun isRunning(id: String): Boolean = jobs.containsKey(id)
+
+    /** Finish now, counting as complete: the programme is over and only spare minutes were left. */
+    fun endNow(id: String) { jobs[id]?.endAt = System.currentTimeMillis() }
+
+    fun extend(id: String, until: Long) { jobs[id]?.let { it.endAt = maxOf(it.endAt, until) } }
+
+    /** The subscription each running recording is using. */
+    fun activeSubs(): List<String> = jobs.values.mapNotNull { it.currentSub }
+
+    /** Told (on the main thread) when a recording ends, however it ends. */
+    var onFinished: ((RecordingInfo) -> Unit)? = null
+
     fun delete(id: String) {
         stop(id)
         val r = get(id) ?: return
@@ -149,9 +163,10 @@ object RecorderManager {
         }
     }
 
-    private fun finished(id: String) {
+    private fun finished(info: RecordingInfo) {
         main.post {
-            jobs.remove(id)
+            jobs.remove(info.id)
+            onFinished?.invoke(info)
             RecordingService.update(appContext)
         }
     }
@@ -161,6 +176,10 @@ object RecorderManager {
         @Volatile private var stopped = false
         @Volatile private var call: Call? = null
         val title get() = info.title
+        /** Can move while recording. */
+        @Volatile var endAt = start.endAt
+        @Volatile var currentSub: String? = sources.firstOrNull()?.subId
+            private set
 
         fun requestStop() {
             stopped = true
@@ -172,7 +191,7 @@ object RecorderManager {
             info = info.copy(notes = (info.notes + "$t $text").takeLast(30))
         }
 
-        private fun done() = stopped || System.currentTimeMillis() >= info.endAt
+        private fun done() = stopped || System.currentTimeMillis() >= endAt
 
         override fun run() {
             var idx = 0
@@ -183,6 +202,7 @@ object RecorderManager {
             if (sources.isEmpty()) note("No source to record from")
             while (!done() && sources.isNotEmpty()) {
                 val src = sources[idx]
+                currentSub = src.subId
                 var out: FileOutputStream? = null
                 var part: RecPart? = null
                 try {
@@ -213,7 +233,7 @@ object RecorderManager {
                             }
                             out!!.write(buf, 0, n)
                             part = part!!.copy(bytes = part!!.bytes + n)
-                            info = info.copy(parts = info.parts.dropLast(1) + part!!)
+                            info = info.copy(parts = info.parts.dropLast(1) + part!!, endAt = endAt)
                             sinceCheck += n
                             if (sinceCheck > 8L * 1024 * 1024) {
                                 sinceCheck = 0
@@ -257,13 +277,13 @@ object RecorderManager {
             gapStart?.let { g -> if (info.parts.isNotEmpty()) info = info.copy(gaps = info.gaps + (g to System.currentTimeMillis())) }
             val status = when {
                 info.parts.isEmpty() -> "failed"
-                stopped && System.currentTimeMillis() < info.endAt -> "stopped"
+                stopped && System.currentTimeMillis() < endAt -> "stopped"
                 else -> "complete"
             }
-            info = info.copy(status = status, finishedAt = System.currentTimeMillis(), parts = info.parts.map { it.copy(complete = true) })
+            info = info.copy(status = status, finishedAt = System.currentTimeMillis(), endAt = endAt, parts = info.parts.map { it.copy(complete = true) })
             publish(info)
             writeInfo(info)
-            finished(info.id)
+            finished(info)
         }
 
         private fun pause(ms: Long) {

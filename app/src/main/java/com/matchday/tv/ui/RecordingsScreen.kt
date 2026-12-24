@@ -94,18 +94,29 @@ fun RecordingsScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { RecorderManager.reload(); delay(120); runCatching { first.requestFocus() } }
     BackHandler { vm.goHome() }
     val list = RecorderManager.recordings
+    val upcoming = vm.schedule.items
+    val rules = vm.schedule.rules
+    // 0 recorded, 1 upcoming, 2 every episode
+    var tab by remember { mutableIntStateOf(0) }
 
     Row(Modifier.fillMaxSize().screenBackground()) {
         NavRail(vm, Screen.Recordings)
         Column(Modifier.fillMaxSize().padding(start = 28.dp, end = 32.dp, top = 24.dp)) {
             Text("RECORDINGS", color = Palette.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = DisplayFamily, letterSpacing = 1.sp)
-            Text(vm.recordingStorageLine() + "  ·  OK to watch  ·  hold OK to stop or delete", color = Palette.TextMuted, fontSize = 13.sp)
-            Spacer(Modifier.padding(top = 10.dp))
-            if (list.isEmpty()) {
-                Text("Nothing recorded yet. Hold OK (or press ☰) while watching live TV, or on a programme in the guide, to record.",
+            Text(vm.recordingStorageLine() + if (tab == 0) "  ·  OK to watch  ·  hold OK to stop or delete" else "  ·  hold OK to cancel", color = Palette.TextMuted, fontSize = 13.sp)
+            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf("Recorded" to list.size, "Upcoming" to upcoming.size, "Every episode" to rules.size).forEachIndexed { i, (name, n) ->
+                    Chip(if (n > 0) "$name  ·  $n" else name, selected = tab == i, modifier = if (i == 0 && list.isEmpty()) Modifier.focusRequester(first) else Modifier) { tab = i; confirm = null }
+                }
+            }
+            Spacer(Modifier.padding(top = 6.dp))
+            if (tab == 1) UpcomingList(vm, upcoming)
+            if (tab == 2) RulesList(vm, rules)
+            if (tab == 0 && list.isEmpty()) {
+                Text("Nothing recorded yet. Hold OK (or press ☰) while watching live TV, or on a programme in the guide, to record it now or later.",
                     color = Palette.TextMuted, fontSize = 15.sp, modifier = Modifier.padding(top = 30.dp))
             }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 40.dp, start = 4.dp, end = 4.dp)) {
+            if (tab == 0) LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 40.dp, start = 4.dp, end = 4.dp)) {
                 itemsIndexed(list, key = { _, r -> r.id }) { i, r ->
                     FocusTile(
                         onClick = { if (r.parts.isNotEmpty()) vm.playRecording(r.id, tail = false) },
@@ -139,6 +150,69 @@ fun RecordingsScreen(vm: AppViewModel) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** One line in Upcoming or Every episode: hold OK, then again, to cancel it. */
+@Composable
+private fun ScheduleRow(title: String, line: String, label: String, colour: Color, cancelHint: String, onCancel: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    FocusTile(
+        onClick = { confirm = false }, onLongClick = { if (confirm) onCancel() else confirm = true },
+        corner = 12.dp, focusedScale = 1.02f, modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.fillMaxWidth().background(Palette.Card.copy(alpha = 0.5f)).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(line, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalContentColor.current.copy(alpha = 0.7f))
+                if (confirm) Text(cancelHint, color = Palette.Live, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Text(label, color = colour, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun UpcomingList(vm: AppViewModel, items: List<com.matchday.tv.record.Scheduled>) {
+    if (items.isEmpty()) {
+        Text("Nothing planned. Hold OK (or press ☰) on a later programme in the guide to record it.", color = Palette.TextMuted, fontSize = 15.sp, modifier = Modifier.padding(top = 20.dp))
+        return
+    }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 40.dp, start = 4.dp, end = 4.dp)) {
+        itemsIndexed(items, key = { _, i -> i.id }) { _, i ->
+            val clash = if (i.status == "waiting") com.matchday.tv.record.ScheduleRules.clash(i, items, vm.schedule::limit) else null
+            val (label, colour) = when {
+                i.status == "missed" -> "Missed" to Palette.Live
+                i.status == "recording" -> "● REC" to Palette.Live
+                clash != null -> "Overlaps" to Palette.Live
+                i.ruleId != null -> "Every episode" to Palette.Accent
+                else -> "Will record" to Palette.Accent
+            }
+            ScheduleRow(
+                i.title,
+                "${i.channel}  ·  ${recDate.format(Date(i.start))}–${formatTime(i.end)}" +
+                    (i.note?.let { "  ·  $it" } ?: clash?.let { "  ·  not enough connections alongside ${it.title}" }.orEmpty()),
+                label, colour, if (i.status == "missed") "Hold OK again to clear" else "Hold OK again to cancel",
+            ) { vm.schedule.remove(i) }
+        }
+    }
+}
+
+@Composable
+private fun RulesList(vm: AppViewModel, rules: List<com.matchday.tv.record.SeriesRule>) {
+    if (rules.isEmpty()) {
+        Text("Hold OK (or press ☰) on a programme in the guide and choose Record every episode.", color = Palette.TextMuted, fontSize = 15.sp, modifier = Modifier.padding(top = 20.dp))
+        return
+    }
+    Text("ShedTV finds new episodes when it loads the guide, so open it every day or two.", color = Palette.TextMuted, fontSize = 13.sp)
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 40.dp, start = 4.dp, end = 4.dp)) {
+        itemsIndexed(rules, key = { _, r -> r.id }) { _, r ->
+            val n = vm.schedule.items.count { it.ruleId == r.id && it.status == "waiting" }
+            ScheduleRow(r.title, r.channel, if (n > 0) "$n coming up" else "None in the guide yet", if (n > 0) Palette.Accent else Palette.TextSoft, "Hold OK again to stop recording every episode") {
+                vm.schedule.removeRule(r.id)
             }
         }
     }
