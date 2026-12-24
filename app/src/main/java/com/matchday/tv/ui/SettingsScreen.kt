@@ -425,12 +425,17 @@ private fun TvSettings(vm: AppViewModel) {
 
     ToggleRow(
         "Preview window",
-        "Plays the highlighted channel, muted, in a small window in Live TV and the guide. Press OK and it carries on full screen without restarting.",
+        "Plays the highlighted channel in a small window in Live TV and the guide. Press OK and it carries on full screen without restarting.",
         "Uses your connection while you browse, and on a Fire Stick moving between channels can feel a little slower. On one-connection subscriptions, downloads pause while it plays.",
         tag = "Uses data", on = vm.previewEnabled,
     ) { vm.turnPreview(it) }
 
     if (vm.previewEnabled) {
+        ToggleRow(
+            "Preview sound",
+            "Plays the channel's sound in the preview window as you browse Live TV and the guide. Turn it off for a silent preview. Full screen always has sound.",
+            on = vm.previewSound,
+        ) { vm.turnPreviewSound(it) }
         ChoiceRow(
             "Preview shows",
             "What the preview window plays while you browse. \"What I was watching\" is handy in ad breaks: look around, then tap the preview (or use Back to … at the top of the channel list) to carry on.",

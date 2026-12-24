@@ -238,6 +238,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("preview", true)
         set(value) = sp.edit().putBoolean("preview", value).apply()
 
+    var previewSound: Boolean
+        get() = sp.getBoolean("previewSound", false)
+        set(value) = sp.edit().putBoolean("previewSound", value).apply()
+
     var stay50Hz: Boolean
         get() = sp.getBoolean("stay50Hz", false)
         set(value) = sp.edit().putBoolean("stay50Hz", value).apply()

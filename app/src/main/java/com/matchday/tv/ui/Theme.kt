@@ -241,7 +241,7 @@ fun categoryLabel(name: String): androidx.compose.ui.text.AnnotatedString {
     }
 }
 
-/** Muted live preview from the shared player. Shows a placeholder until the picture arrives. */
+/** Live preview from the shared player. Shows a placeholder until the picture arrives. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun LivePreview(vm: com.matchday.tv.AppViewModel, modifier: Modifier = Modifier) {
