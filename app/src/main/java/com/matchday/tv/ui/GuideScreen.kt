@@ -60,6 +60,7 @@ import com.matchday.tv.AppViewModel
 import com.matchday.tv.Screen
 import com.matchday.tv.data.Channel
 import com.matchday.tv.data.EpgEntry
+import com.matchday.tv.isUpcoming
 import kotlinx.coroutines.launch
 
 private const val MIN = 60_000L
@@ -424,6 +425,7 @@ fun GuideScreen(vm: AppViewModel) {
                                     windowStart = windowStart,
                                     windowEnd = windowEnd,
                                     willRecord = { b -> vm.recordingEnabled && b.entry?.let { vm.scheduledFor(ch, it) } != null },
+                                    hasReminder = { b -> b.entry?.let { vm.hasReminder(ch, it) } == true },
                                     onTapBlock = { b ->
                                         val already = index == row && selectedBlock?.start == b.start && gridFocused == 1
                                         row = index
@@ -458,6 +460,9 @@ fun GuideScreen(vm: AppViewModel) {
             val entry = block.entry
             val t = System.currentTimeMillis()
             val actions = buildList {
+                if (entry != null && entry.isUpcoming(t)) {
+                    add(MenuAction(if (vm.hasReminder(ch, entry)) "⏰  Remove reminder" else "⏰  Remind me when it starts") { vm.toggleReminder(ch, entry) })
+                }
                 vm.previewChannel()?.takeIf { it.uid != ch.uid }?.let { pc -> add(MenuAction("▶  Back to ${vm.channelLabel(pc)}") { vm.watchPreview() }) }
                 if (entry != null && vm.canCatchUp(ch, entry, t)) {
                     add(MenuAction(if (entry.end > t) "⟲  Watch from the start" else "⟲  Watch") { vm.lastFocusedChannelId = ch.uid; vm.playCatchup(ch, entry, Screen.Guide) })
@@ -534,7 +539,7 @@ private fun GuideHeader(vm: AppViewModel, channel: Channel?, block: Block?, now:
             val cat = vm.categoryList.firstOrNull { it.id == vm.selectedCategoryId }?.name.orEmpty()
             Text(categoryLabel(cat), color = Palette.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             vm.guideStatus?.let { Text(it, color = Palette.TextMuted, fontSize = 12.sp, maxLines = 2) }
-            Text("◀ at now: categories  ·  hold OK: options" + if (channel?.hasArchive == true) " & catch-up" else "", color = Palette.TextMuted, fontSize = 11.sp)
+            Text("◀ at now: categories  ·  hold OK: options" + if (block?.entry?.isUpcoming(now) == true) " & reminder" else if (channel?.hasArchive == true) " & catch-up" else "", color = Palette.TextMuted, fontSize = 11.sp)
         }
     }
 }
@@ -550,6 +555,7 @@ private fun GuideRow(
     windowStart: Long,
     windowEnd: Long,
     willRecord: (Block) -> Boolean = { false },
+    hasReminder: (Block) -> Boolean = { false },
     onTapBlock: (Block) -> Unit = {},
     onHoldBlock: (Block) -> Unit = {},
     onTapChannel: () -> Unit = {},
@@ -608,7 +614,7 @@ private fun GuideRow(
                         b.filler || past -> Palette.TextMuted
                         else -> Palette.Text
                     }
-                    Text((if (catchable) "⟲ " else if (!past && willRecord(b)) "● " else "") + b.title, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text((if (catchable) "⟲ " else (if (!past && willRecord(b)) "● " else "") + (if (b.start > now && hasReminder(b)) "⏰ " else "")) + b.title, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (!b.filler && width > 90.dp) {
                         Text(
                             "${formatTime(b.start)} – ${formatTime(b.end)}",

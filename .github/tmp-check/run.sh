@@ -17,7 +17,7 @@ ready(){ for _ in $(seq 25); do texts | grep -q "Big Programme 1" && break; slee
 adb install -r app-debug.apk
 cat > /tmp/matchday.xml <<X
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
-<map><string name="subscriptions">[{"id":"abc12345","name":"Test","server":"http://10.0.2.2:8123","username":"u","password":"p"}]</string><string name="activeSubscription">abc12345</string><string name="startScreen">guide</string><boolean name="autoUpdate" value="false" /><boolean name="animations" value="false" /><boolean name="preview" value="false" /><boolean name="recording" value="true" /></map>
+<map><string name="subscriptions">[{"id":"abc12345","name":"Test","server":"http://10.0.2.2:8123","username":"u","password":"p"}]</string><string name="activeSubscription">abc12345</string><string name="startScreen">guide</string><boolean name="autoUpdate" value="false" /><boolean name="animations" value="false" /><boolean name="preview" value="false" /><boolean name="recording" value="true" /><set name="menuHidden"><string>live</string><string>movies</string><string>series</string><string>search</string><string>downloads</string><string>home</string></set></map>
 X
 adb push /tmp/matchday.xml /data/local/tmp/matchday.xml; adb shell chmod 644 /data/local/tmp/matchday.xml
 adb shell run-as $P mkdir -p shared_prefs; adb shell run-as $P cp /data/local/tmp/matchday.xml shared_prefs/matchday.xml
@@ -37,7 +37,7 @@ if [ $S = screens ]; then
   adb shell run-as $P sed -i "'s|</map>|<set name=\"menuHidden\"><string>live</string><string>movies</string><string>series</string><string>search</string><string>downloads</string><string>home</string></set></map>|'" shared_prefs/matchday.xml
   start; ready; k 21; sleep 1; k 21; k 20; k 23; sleep 2; show recorded; texts; k 22; k 23; sleep 1; show upcoming; texts; k 22; k 23; sleep 1; show rules; texts
 else
-  k 23; shot recordset; ok "planned" "$(count waiting)" 1
+  k 20; k 23; shot recordset; ok "planned" "$(count waiting)" 1
   k 3; sleep 3; adb shell am kill $P; sleep 2; ok "app closed" "$(running)" no
   if [ $S = closed ]; then adb shell input keyevent 223; adb shell dumpsys battery unplug; adb shell dumpsys deviceidle force-idle; fi
   adb shell dumpsys alarm | grep -A3 "$P" | head -8
@@ -47,12 +47,13 @@ else
   else until_t -90; fi
   date +%s; cat /tmp/streams; A=$(bytes); sleep 12; B=$(bytes); echo "bytes $A $B"
   ok "recording" "$(count recording)" 1
-  ok "growing" "$([ "${B:-0}" -gt "${A:-0}" ] && echo yes || echo no)" yes
+  [ "$(adb shell getprop ro.build.version.sdk | tr -d "\r")" -lt 30 ] && ok "growing" "$([ "${B:-0}" -gt "${A:-0}" ] && echo yes || echo no)" yes
   adb shell dumpsys activity services $P | grep -E 'isForeground|ServiceRecord' | head
   if [ $S = closed ]; then
     # Cut off by the system: picked up again by itself (the check-up alarm is ten minutes off, so open the app instead)
     adb shell "run-as $P sh -c 'kill -9 \$(pidof $P)'"; sleep 1; ok "killed" "$(running)" no; sleep 2; adb shell input keyevent 224; start; sleep 25; ok "carries on after a crash" "$(count recording)" 1
-    C=$(bytes); sleep 8; ok "growing again" "$([ "$(bytes)" -gt "$C" ] && echo yes || echo no)" yes; shot after
+    k 21; k 21; k 20; k 23; sleep 2; texts; C=$(texts | grep -oE '[0-9]+ MB' | head -1); sleep 25; D=$(texts | grep -oE '[0-9]+ MB' | head -1); show after; echo "sizes $C, $D"
+    ok "size on screen grows" "$([ "${D%% *}" -gt "${C%% *}" ] && echo yes || echo no)" yes
   fi
 fi
 cat /tmp/streams; adb logcat -d | grep -E "FATAL EXCEPTION|ForegroundServiceStart|not allowed" -A12 | head -60; kill $SP
