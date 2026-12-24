@@ -44,6 +44,13 @@ class MultiPlayback(private val context: Context) {
     /** The subscription behind each connection in use; the same one twice if both are on it. */
     fun busySubs(): List<String> = slots.mapNotNull { it.busySub }
 
+    /** Give up one connection on [subId] to a recording: the silent channel's, if either will do. False if there's none. */
+    fun giveUp(subId: String): Boolean {
+        val slot = slots.filter { it.busySub == subId }.minByOrNull { if (it.hasSound) 1 else 0 } ?: return false
+        slot.giveUp("Stopped, because a recording\nneeded this connection.")
+        return true
+    }
+
     /** Close both connections, keeping the players (the app went to the background). */
     fun stop() = slots.forEach { it.stop() }
 
@@ -65,6 +72,9 @@ class MultiSlot(context: Context, private val onStruggling: () -> Unit) {
     /** The subscription this picture is using, or null when it has stopped or given up. */
     val busySub: String?
         get() = streams.getOrNull(index)?.subId.takeIf { !released && (reconnecting || player.playbackState != Player.STATE_IDLE) }
+
+    var hasSound = false
+        private set
 
     private val handler = Handler(Looper.getMainLooper())
     private var streams: List<MultiStream> = emptyList()
@@ -164,6 +174,7 @@ class MultiSlot(context: Context, private val onStruggling: () -> Unit) {
 
     /** The silent picture doesn't decode sound at all: less work, and Dolby sound can only go to the TV once. */
     fun setSound(on: Boolean, language: String?) {
+        hasSound = on
         if (released) return
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !on)
@@ -177,6 +188,13 @@ class MultiSlot(context: Context, private val onStruggling: () -> Unit) {
         if (released) return
         player.stop()
         player.clearMediaItems()
+    }
+
+    /** Close the connection for good, until a channel is chosen again. */
+    fun giveUp(why: String) {
+        stop()
+        streams = emptyList()
+        status = why
     }
 
     fun resume() {

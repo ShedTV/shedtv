@@ -41,10 +41,15 @@ object RecordingScheduler {
         /** Live TV is showing one of these on a one-connection subscription. */
         fun sharesConnection(sources: List<ScheduledSource>): Boolean
         fun release()
+        /** Close one of Multiview's channels on this subscription. False if Multiview isn't using it. */
+        fun giveUpOne(subId: String): Boolean
         fun follow(recordingId: String)
         fun say(text: String)
     }
     var viewer: Viewer? = null
+
+    /** Long enough for the provider to notice a connection has closed, so it doesn't cut off another one. */
+    private const val HANDOVER_MS = 1_500L
 
     private lateinit var app: Context
     private lateinit var prefs: Prefs
@@ -176,13 +181,17 @@ object RecordingScheduler {
         if (sources.isEmpty()) { missed(item, "its subscription was removed"); return }
 
         if (sharing) open?.release()
-        val id = RecorderManager.start(item.title, item.channel, sources, item.until, volume)
-        replace(item, item.copy(status = "recording", recId = id))
         val first = sources.first().subId
+        val full = first != null && first in watching && busy.count { it == first } >= limit(first)
+        // Otherwise Multiview's two channels and the recording would keep cutting each other off.
+        val gaveUp = full && !sharing && first != null && open?.giveUpOne(first) == true
+        val id = RecorderManager.start(item.title, item.channel, sources, item.until, volume, waitMs = if (sharing || gaveUp) HANDOVER_MS else 0)
+        replace(item, item.copy(status = "recording", recId = id))
         when {
             open == null -> Unit
             sharing -> { open.follow(id); open.say("Recording ${item.title}.") }
-            first != null && first in watching && busy.count { it == first } >= limit(first) ->
+            gaveUp -> open.say("Recording ${item.title}. ${subs[first]?.name.orEmpty()} doesn't have a spare connection, so one of your channels was stopped.")
+            full ->
                 open.say("Recording ${item.title}. ${subs[first]?.name.orEmpty()} doesn't have a spare connection, so what you're watching may stop.")
             else -> open.say("Recording ${item.title}.")
         }

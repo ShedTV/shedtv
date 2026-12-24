@@ -688,6 +688,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             override fun release() = live.stop()
+            override fun giveUpOne(subId: String): Boolean = screen == Screen.Multiview && multi.giveUp(subId)
             override fun follow(recordingId: String) { if (screen == Screen.Player) playRecording(recordingId, tail = true) }
             override fun say(text: String) { flash = text }
         }
