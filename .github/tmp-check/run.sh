@@ -10,7 +10,7 @@ texts(){ adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat
 ok(){ if [ "$2" = "$3" ]; then echo "PASS $1 ($2)"; else echo "::error::FAIL $S $1: got $2 want $3"; FAIL=1; fi; }
 sched(){ adb shell run-as $P cat shared_prefs/shedtv_schedule.xml; }
 count(){ sched | grep -o "status&quot;:&quot;$1" | wc -l; }
-bytes(){ adb shell "cat $R/*/*.ts 2>/dev/null | wc -c" | tr -d '\r '; }
+bytes(){ adb shell "run-as $P sh -c 'cat /storage/emulated/0/Android/data/$P/files/recordings/*/*.ts | wc -c'" 2>/dev/null | tr -d '\r '; }
 running(){ [ -n "$(adb shell pidof $P)" ] && echo yes || echo no; }
 start(){ adb shell am start -n $P/com.matchday.tv.MainActivity >/dev/null; }
 ready(){ for _ in $(seq 25); do texts | grep -q "Big Programme 1" && break; sleep 1; done; sleep 2; }
@@ -51,7 +51,7 @@ else
   adb shell dumpsys activity services $P | grep -E 'isForeground|ServiceRecord' | head
   if [ $S = closed ]; then
     # Cut off by the system: picked up again by itself (the check-up alarm is ten minutes off, so open the app instead)
-    adb shell kill -9 $(adb shell pidof $P | tr -d "\r"); sleep 1; ok "killed" "$(running)" no; sleep 2; adb shell input keyevent 224; start; sleep 25; ok "carries on after a crash" "$(count recording)" 1
+    adb shell "run-as $P sh -c 'kill -9 \$(pidof $P)'"; sleep 1; ok "killed" "$(running)" no; sleep 2; adb shell input keyevent 224; start; sleep 25; ok "carries on after a crash" "$(count recording)" 1
     C=$(bytes); sleep 8; ok "growing again" "$([ "$(bytes)" -gt "$C" ] && echo yes || echo no)" yes; shot after
   fi
 fi

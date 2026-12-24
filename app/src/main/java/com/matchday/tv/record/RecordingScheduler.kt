@@ -217,10 +217,15 @@ object RecordingScheduler {
         var at = if (prefs.recording) ScheduleRules.nextWake(items, now, ::dueAt) else null
         if (at == null) { alarms.cancel(intent); return }
         if (atLeast > 0 && items.any { it.status == "recording" || it.status == "waiting" && dueAt(it) <= now }) at = now + atLeast
-        // Exact alarms wake a sleeping device and are allowed to start a recording from the background.
+        // Exact alarms wake a sleeping device and are allowed to start a recording from the background. Before
+        // Android 12, anything but an "alarm clock" can be put off for a day if ShedTV hasn't been opened lately
+        // (it was, after a restart, when tested on Android 11), and Fire OS 7 and 8 are built on those versions.
         runCatching {
-            if (Build.VERSION.SDK_INT >= 31 && !alarms.canScheduleExactAlarms()) alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
-            else alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+            when {
+                Build.VERSION.SDK_INT < 31 -> alarms.setAlarmClock(AlarmManager.AlarmClockInfo(at, null), intent)
+                alarms.canScheduleExactAlarms() -> alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+                else -> alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+            }
         }
     }
 
