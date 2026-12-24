@@ -48,6 +48,9 @@ object RecordingScheduler {
     }
     var viewer: Viewer? = null
 
+    /** Long enough for the provider to notice a connection has closed, so it doesn't cut off another one. */
+    private const val HANDOVER_MS = 1_500L
+
     private lateinit var app: Context
     private lateinit var prefs: Prefs
     private var loaded = false
@@ -182,7 +185,7 @@ object RecordingScheduler {
         val full = first != null && first in watching && busy.count { it == first } >= limit(first)
         // Otherwise Multiview's two channels and the recording would keep cutting each other off.
         val gaveUp = full && !sharing && first != null && open?.giveUpOne(first) == true
-        val id = RecorderManager.start(item.title, item.channel, sources, item.until, volume)
+        val id = RecorderManager.start(item.title, item.channel, sources, item.until, volume, waitMs = if (sharing || gaveUp) HANDOVER_MS else 0)
         replace(item, item.copy(status = "recording", recId = id))
         when {
             open == null -> Unit

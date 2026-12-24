@@ -115,13 +115,14 @@ object RecorderManager {
 
     // ---------- Recording ----------
 
-    fun start(title: String, channel: String, sources: List<RecSource>, endAt: Long, volume: Volume): String {
+    /** [waitMs]: hold off connecting, when something else has just been stopped to free its connection. */
+    fun start(title: String, channel: String, sources: List<RecSource>, endAt: Long, volume: Volume, waitMs: Long = 0): String {
         val id = System.currentTimeMillis().toString(36)
         val dir = File(volume.dir, "rec_$id").apply { mkdirs() }
         val info = RecordingInfo(id, dir, title, channel, System.currentTimeMillis(), endAt, 0, "recording", emptyList(), emptyList(), emptyList())
         recordings.add(0, info)
         writeInfo(info)
-        val job = Job(info, sources)
+        val job = Job(info, sources, waitMs)
         jobs[id] = job
         RecordingService.update(appContext)
         job.start()
@@ -171,7 +172,7 @@ object RecorderManager {
         }
     }
 
-    private class Job(start: RecordingInfo, val sources: List<RecSource>) : Thread("shedtv-record") {
+    private class Job(start: RecordingInfo, val sources: List<RecSource>, val waitMs: Long) : Thread("shedtv-record") {
         @Volatile private var info = start
         @Volatile private var stopped = false
         @Volatile private var call: Call? = null
@@ -200,6 +201,7 @@ object RecorderManager {
             var lastPublish = 0L
             var partIndex = 0
             if (sources.isEmpty()) note("No source to record from")
+            pause(waitMs)
             while (!done() && sources.isNotEmpty()) {
                 val src = sources[idx]
                 currentSub = src.subId

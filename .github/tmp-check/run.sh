@@ -51,6 +51,6 @@ ok "no spare connection said" "$(grep -c "have a spare connection" /tmp/said | s
 if [ $S != full ]; then ok "nothing cut off" "$(grep -c CUT /tmp/streams)" 0; ok "all three running" "$(state | wc -w)" 3; fi
 [ $S = other ] && ok "recorded from the spare subscription" "$(grep -c 'OPEN u2 103' /tmp/streams)" 1
 show end; texts
-if [ $S = full ]; then sleep 60; texts; sleep 60; texts; sleep 40; show late; texts; state; echo; ok "recording never cut off" "$(grep -c "CUT u 103" /tmp/streams)" 0; echo "parts"; adb shell "ls -l $R/*"; fi
+if [ $S = full ]; then sleep 60; texts; sleep 60; texts; sleep 40; show late; texts; state; echo; ok "recording never cut off" "$(grep -c "CUT u 103" /tmp/streams)" 0; ok "nothing cut off" "$(grep -c CUT /tmp/streams)" 0; echo "parts"; adb shell "ls -l $R/*"; fi
 cat /tmp/streams; adb logcat -d | grep -E "FATAL EXCEPTION" -A12 | head -40; kill $SP
 exit $FAIL
