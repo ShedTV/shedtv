@@ -412,6 +412,17 @@ fun PlayerScreen(vm: AppViewModel) {
             )
         }
 
+        // Darkens the bottom of the picture behind the recent channels: full width and under the list, so there's no edge between them.
+        AnimatedVisibility(
+            visible = listOpen && recents.isNotEmpty(),
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            Box(Modifier.fillMaxWidth().height(190.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD907090C), Color(0xF007090C)))))
+        }
+
         AnimatedVisibility(
             visible = listOpen,
             enter = androidx.compose.animation.slideInHorizontally { -it } + fadeIn(),
@@ -512,8 +523,7 @@ private fun RecentStrip(
     DisposableEffect(Unit) { onDispose { onFocus(false) } }
     Column(
         Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD907090C), Color(0xF007090C))))
-            .padding(top = 40.dp, bottom = 24.dp)
+            .padding(bottom = 24.dp)
             .onFocusChanged { onFocus(it.hasFocus) },
     ) {
         Text("RECENT CHANNELS", color = Palette.Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
