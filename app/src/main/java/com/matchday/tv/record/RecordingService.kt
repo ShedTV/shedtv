@@ -47,6 +47,9 @@ class RecordingService : Service() {
         return START_NOT_STICKY
     }
 
+    /** Android 15 allows this kind of service six hours a day, then insists it stops. Recording carries on while the app is alive. */
+    override fun onTimeout(startId: Int, fgsType: Int) = stopSelf()
+
     override fun onDestroy() {
         runCatching { wake?.release() }
         runCatching { wifi?.release() }

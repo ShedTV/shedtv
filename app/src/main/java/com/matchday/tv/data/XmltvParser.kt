@@ -20,9 +20,9 @@ object XmltvParser {
 
     /**
      * Keeps everything between [from] and [fullUntil]; after that, up to [to], only
-     * programmes that look like fixtures ("X v Y"), so the Sport Hub can see the week ahead.
+     * programmes that look like fixtures ("X v Y"), so the Sport Hub can see the week ahead, and those [keep] asks for.
      */
-    fun parse(file: File, ids: Set<String>, from: Long, to: Long, fullUntil: Long = to): Map<String, List<EpgEntry>> {
+    fun parse(file: File, ids: Set<String>, from: Long, to: Long, fullUntil: Long = to, keep: (String, String) -> Boolean = { _, _ -> false }): Map<String, List<EpgEntry>> {
         val result = HashMap<String, MutableList<EpgEntry>>()
         open(file).use { input ->
             val p = Xml.newPullParser()
@@ -58,7 +58,7 @@ object XmltvParser {
                         }
                     } else if (event == XmlPullParser.END_TAG && p.name == "programme") {
                         val id = channel
-                        if (id != null && (start <= fullUntil || fixtureTitle.containsMatchIn(title.orEmpty()))) {
+                        if (id != null && (start <= fullUntil || fixtureTitle.containsMatchIn(title.orEmpty()) || keep(id, title.orEmpty()))) {
                             result.getOrPut(id) { ArrayList() }.add(
                                 EpgEntry(
                                     title = title?.trim().orEmpty().ifEmpty { "No information" },

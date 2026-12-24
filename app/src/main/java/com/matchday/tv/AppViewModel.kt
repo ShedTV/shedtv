@@ -666,6 +666,99 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Recording ----------
     init { com.matchday.tv.record.RecorderManager.init(app) }
 
+    val schedule = com.matchday.tv.record.RecordingScheduler
+
+    init {
+        schedule.init(app)
+        schedule.viewer = object : com.matchday.tv.record.RecordingScheduler.Viewer {
+            private fun watchingSub(): String? = live.currentStreamId?.let { subOfUid(it) ?: activeSubscription?.id }
+
+            override fun busySubs(): List<String> = if (screen == Screen.Multiview) multi.busySubs() else listOfNotNull(
+                watchingSub() ?: when {
+                    screen == Screen.Catchup -> catchup?.channel?.let { it.subId ?: activeSubscription?.id }
+                    screen == Screen.VodPlayer && library.playing?.downloadId == null -> activeSubscription?.id
+                    else -> null
+                }
+            )
+
+            override fun sharesConnection(sources: List<com.matchday.tv.record.ScheduledSource>): Boolean {
+                val uid = live.currentStreamId ?: return false
+                val sub = watchingSub() ?: return false
+                return schedule.limit(sub) <= 1 && sources.any { it.subId == sub && it.streamId == uid.substringAfter(':') }
+            }
+
+            override fun release() = live.stop()
+            override fun follow(recordingId: String) { if (screen == Screen.Player) playRecording(recordingId, tail = true) }
+            override fun say(text: String) { flash = text }
+        }
+        // The alarm does this too; while ShedTV is open there's no need to rely on it.
+        viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(15_000)
+                runCatching { schedule.tick() }
+            }
+        }
+    }
+
+    private fun scheduleId(channel: Channel, entry: EpgEntry) =
+        com.matchday.tv.record.Scheduled.idOf(channel.subId ?: activeSubscription?.id ?: "", channel.streamId, entry.start)
+
+    fun scheduledFor(channel: Channel, entry: EpgEntry): com.matchday.tv.record.Scheduled? =
+        if (schedule.items.isEmpty()) null else schedule.find(scheduleId(channel, entry))?.takeIf { it.status != "missed" }
+
+    private fun scheduleSources(channel: Channel): List<com.matchday.tv.record.ScheduledSource> = sourcesFor(channel).mapNotNull { ch ->
+        val sub = ch.subId ?: activeSubscription?.id ?: return@mapNotNull null
+        val q = com.matchday.tv.data.ChannelNames.quality(ch.providerName)
+        com.matchday.tv.record.ScheduledSource(sub, ch.streamId, ch.directUrl, subscriptionName(sub) + if (q.isNotEmpty()) " $q" else "")
+    }
+
+    /** Record a later programme, or cancel it if it's already on the list. */
+    fun toggleScheduled(channel: Channel, entry: EpgEntry) {
+        scheduledFor(channel, entry)?.let {
+            schedule.remove(it)
+            flash = "${entry.title} won't be recorded."
+            return
+        }
+        val item = com.matchday.tv.record.Scheduled(
+            scheduleId(channel, entry), entry.title, channelLabel(channel), channel.epgId?.trim()?.lowercase(), entry.start, entry.end,
+            scheduleSources(channel), episode = com.matchday.tv.record.ScheduleRules.episodeOf(entry),
+        )
+        val clash = schedule.add(item)
+        val hours = schedule.items.filter { it.status == "waiting" }.sumOf { it.until - it.from } / 3_600_000.0
+        val room = (recordingVolume()?.freeBytes ?: 0) / com.matchday.tv.record.RecorderManager.BYTES_PER_HOUR.toDouble()
+        flash = when {
+            clash != null -> "Will record ${entry.title}, but it overlaps ${clash.title} and there aren't enough connections for both. One may be missed."
+            hours > room -> "Will record ${entry.title}, but there's only room for about ${room.toInt()} hours of HD and ${Math.ceil(hours).toInt()} are planned."
+            else -> "Will record ${entry.title} at ${com.matchday.tv.ui.formatTime(item.from)}, even if ShedTV is closed. Leave the device plugged in."
+        }
+    }
+
+    private fun seriesEpg(channel: Channel): String? = channel.epgId?.trim()?.lowercase()?.takeIf { !guide[it].isNullOrEmpty() }
+
+    /** Every episode needs the full guide for the channel, to find them. */
+    fun canRecordSeries(channel: Channel): Boolean = seriesEpg(channel) != null
+
+    fun seriesRule(channel: Channel, entry: EpgEntry): com.matchday.tv.record.SeriesRule? =
+        schedule.rule(channel.epgId?.trim()?.lowercase(), entry.title)
+
+    fun toggleSeries(channel: Channel, entry: EpgEntry) {
+        seriesRule(channel, entry)?.let {
+            schedule.removeRule(it.id)
+            flash = "No more episodes of ${it.title} will be recorded."
+            return
+        }
+        val epgId = seriesEpg(channel) ?: return
+        val rule = com.matchday.tv.record.SeriesRule(
+            "r" + System.currentTimeMillis().toString(36), entry.title, channelLabel(channel), epgId, scheduleSources(channel),
+        )
+        schedule.addRule(rule, guide)
+        val n = schedule.items.count { it.ruleId == rule.id }
+        flash = "Will record every episode of ${entry.title} on ${rule.channel}" +
+            (if (entry.isOn(System.currentTimeMillis())) ", from the next one. " else ". ") +
+            (if (n > 0) "$n found so far." else "None in the guide yet.") + " Open ShedTV every day or two so it can find new ones."
+        loadGuide() // read the saved guide again, a week ahead for this show
+    }
+
     var recordingEnabled by mutableStateOf(prefs.recording)
         private set
     var recordingDir by mutableStateOf(prefs.recordingDir)
@@ -681,6 +774,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun turnRecording(on: Boolean) {
         recordingEnabled = on
         prefs.recording = on
+        schedule.arm()
     }
 
     fun chooseRecordingVolume(v: com.matchday.tv.record.RecorderManager.Volume) {
@@ -1257,6 +1351,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        schedule.viewer = null
         live.release()
         multi.release()
         super.onCleared()
@@ -1861,7 +1956,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val serverClocks = HashMap<String, Pair<Long?, String?>>()
 
     private fun noteAccount(subId: String, account: com.matchday.tv.data.AccountInfo) {
-        account.maxConnections?.toIntOrNull()?.let { connectionLimits[subId] = it }
+        account.maxConnections?.toIntOrNull()?.let { connectionLimits[subId] = it; prefs.setMaxConnections(subId, it) }
         serverClocks[subId] = account.serverOffsetMs to account.timezone
         val ends = account.expiry?.trim()?.toLongOrNull()?.takeIf { it > 0 }
         if (ends != null) expiries[subId] = ends * 1000 else expiries.remove(subId)
@@ -1986,10 +2081,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val ids = allChannels.mapNotNullTo(HashSet()) { it.epgId?.trim()?.lowercase()?.takeIf { id -> id.isNotEmpty() } }
         guideJob = viewModelScope.launch {
             try {
-                val data = epgRepository.load(c, activeSubscription?.id ?: "none", ids, force) { msg ->
+                val data = epgRepository.load(c, activeSubscription?.id ?: "none", ids, force, schedule.wantsFromGuide()) { msg ->
                     withContext(Dispatchers.Main) { guideStatus = msg }
                 }
                 guide = data
+                schedule.guideLoaded(data)
                 refreshWatchlist()
                 guideStatus = if (data.isEmpty()) "Your provider's guide had no listings for these channels." else null
             } catch (e: Exception) {
@@ -2237,5 +2333,5 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun multiStreams(sources: List<Channel>): List<com.matchday.tv.player.MultiStream> =
-        sources.mapNotNull { c -> streamUrl(c)?.let { com.matchday.tv.player.MultiStream(it, agentFor(c.subId)) } }
+        sources.mapNotNull { c -> streamUrl(c)?.let { com.matchday.tv.player.MultiStream(it, agentFor(c.subId), subIdOf(c)) } }
 }

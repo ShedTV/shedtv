@@ -20,8 +20,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 
-/** One way of playing a channel: its address and the user agent that goes with it. */
-data class MultiStream(val url: String, val userAgent: String)
+/** One way of playing a channel: its address, the user agent that goes with it, and whose connection it uses. */
+data class MultiStream(val url: String, val userAgent: String, val subId: String)
 
 /**
  * The two players behind Multiview. They are separate from [LivePlayback], which stays stopped meanwhile,
@@ -41,6 +41,9 @@ class MultiPlayback(private val context: Context) {
         return slots
     }
 
+    /** The subscription behind each connection in use; the same one twice if both are on it. */
+    fun busySubs(): List<String> = slots.mapNotNull { it.busySub }
+
     /** Close both connections, keeping the players (the app went to the background). */
     fun stop() = slots.forEach { it.stop() }
 
@@ -58,6 +61,10 @@ class MultiSlot(context: Context, private val onStruggling: () -> Unit) {
     /** What to show over the picture, or null when it's playing. */
     var status by mutableStateOf<String?>(null)
         private set
+
+    /** The subscription this picture is using, or null when it has stopped or given up. */
+    val busySub: String?
+        get() = streams.getOrNull(index)?.subId.takeIf { !released && (reconnecting || player.playbackState != Player.STATE_IDLE) }
 
     private val handler = Handler(Looper.getMainLooper())
     private var streams: List<MultiStream> = emptyList()

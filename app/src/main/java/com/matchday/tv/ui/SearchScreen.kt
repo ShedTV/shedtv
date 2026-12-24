@@ -134,15 +134,16 @@ fun SearchScreen(vm: AppViewModel) {
                 }
             }
 
-            if (results.programmes.isNotEmpty()) SearchSection("On TV", results.programmes.size) {
+            if (results.programmes.isNotEmpty()) SearchSection(if (vm.recordingEnabled) "On TV (hold OK on a later programme to record it)" else "On TV", results.programmes.size) {
                 items(results.programmes, key = { it.first.streamId + it.second.start }) { (ch, p) ->
                     val on = p.isOn(now)
                     val key = "p" + ch.streamId + p.start
-                    FocusTile(onClick = { picked(key); vm.play(ch, from = Screen.Search) }, corner = 12.dp, focusedScale = 1.05f,
+                    val later = vm.recordingEnabled && p.start > now
+                    FocusTile(onClick = { picked(key); vm.play(ch, from = Screen.Search) }, onLongClick = if (later) ({ vm.toggleScheduled(ch, p) }) else null, corner = 12.dp, focusedScale = 1.05f,
                         modifier = if (key == returnKey) Modifier.focusRequester(back) else Modifier) {
                         Column(Modifier.width(270.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                if (on) "ON NOW  ·  until ${formatTime(p.end)}" else searchDay.format(Date(p.start)).uppercase(),
+                                if (on) "ON NOW  ·  until ${formatTime(p.end)}" else (if (later && vm.scheduledFor(ch, p) != null) "● " else "") + searchDay.format(Date(p.start)).uppercase(),
                                 fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
                                 color = if (on) Palette.Live else LocalContentColor.current.copy(alpha = 0.7f),
                             )
