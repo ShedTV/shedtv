@@ -1064,6 +1064,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!on && screen != Screen.Player) live.stop()
     }
 
+    /** Whether the preview window plays sound. Off unless the user turns it on. */
+    var previewSound by mutableStateOf(prefs.previewSound)
+        private set
+
+    fun turnPreviewSound(on: Boolean) {
+        previewSound = on
+        prefs.previewSound = on
+        if (screen != Screen.Player) live.setMuted(!on)
+    }
+
     var stay50Hz by mutableStateOf(prefs.stay50Hz)
         private set
 
@@ -1072,7 +1082,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.stay50Hz = on
     }
 
-    /** Muted preview of a channel; keeps going if it's already playing this channel or one of its versions. */
+    /** Preview of a channel (muted unless [previewSound] is on); keeps going if it's already playing this channel or one of its versions. */
     var previewMode by mutableStateOf(prefs.previewMode)
         private set
     fun choosePreviewMode(m: String) { previewMode = m; prefs.previewMode = m }
@@ -1106,7 +1116,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val best = sources.first()
         val url = streamUrl(best) ?: return
         // Record from the start when live rewind is on, so pressing OK keeps rewind with no reconnect.
-        live.start(url, best.uid, rewind = liveRewind, muted = true, userAgent = agentFor(best.subId))
+        live.start(url, best.uid, rewind = liveRewind, muted = !previewSound, userAgent = agentFor(best.subId))
+        useAudioSync(syncKeyFor(channel)) // so the preview's sound lines up as it does full screen
     }
 
     /** Live TV only runs where it can be seen: full screen, or a preview on Live TV / the guide. */
