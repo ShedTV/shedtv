@@ -62,6 +62,11 @@ const val CATEGORY_FAVOURITES = "__fav"
 const val CATEGORY_ALL = "__all"
 const val CATEGORY_CATCHUP = "__catchup"
 
+/** Sleep timer choices that aren't a number of minutes. */
+const val SLEEP_PROGRAMME = -1
+const val SLEEP_EPISODE = -2
+private const val DAY_MS = 24 * 60 * 60 * 1000L
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = Prefs(app)
@@ -417,6 +422,103 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- Sleep timer, and stopping when nobody's watching ----------
+    // Timed with the device's uptime, which doesn't jump when the clock is corrected.
+    private fun uptime() = android.os.SystemClock.elapsedRealtime()
+
+    /** Minutes, 0 for off, or one of the SLEEP_ choices. */
+    var sleepChoice by mutableIntStateOf(0)
+        private set
+    private var sleepAt = 0L
+
+    /** Shown for the last minute before playback stops. */
+    var sleepWarning by mutableStateOf<String?>(null)
+        private set
+    var inactiveHours by mutableIntStateOf(prefs.inactiveHours)
+        private set
+    private var lastActive = uptime()
+    private var appHidden = false
+
+    fun chooseInactiveHours(hours: Int) {
+        inactiveHours = hours
+        prefs.inactiveHours = hours
+    }
+
+    /** [programmeEnd] is the clock time to stop at, for SLEEP_PROGRAMME. */
+    fun setSleepTimer(choice: Int, programmeEnd: Long = 0) {
+        sleepChoice = choice
+        sleepWarning = null
+        sleepAt = when {
+            choice == SLEEP_PROGRAMME -> uptime() + (programmeEnd - System.currentTimeMillis()).coerceAtLeast(0)
+            choice > 0 -> uptime() + choice * 60_000L
+            else -> 0
+        }
+    }
+
+    /** The clock time the sleep timer stops playback, or null when it isn't set to a time. */
+    fun sleepClock(): Long? = if (sleepAt > 0) System.currentTimeMillis() + sleepAt - uptime() else null
+
+    /** A button was pressed or the screen touched. True if that only answered the "stopping soon" message. */
+    fun userActive(): Boolean {
+        val now = uptime()
+        lastActive = now
+        if (sleepWarning == null) return false
+        if (sleepAt > 0 && sleepAt - now <= 60_000) {
+            setSleepTimer(0)
+            flash = "Sleep timer turned off."
+        }
+        sleepWarning = null
+        return true
+    }
+
+    fun appShown(shown: Boolean) {
+        appHidden = !shown
+        sleepWarning = null
+        if (shown) {
+            lastActive = uptime()
+            if (sleepAt in 1..lastActive) setSleepTimer(0) // ran out while ShedTV was closed or the TV was asleep
+        }
+    }
+
+    private fun sleepTick() {
+        if (appHidden) return
+        val now = uptime()
+        val watching = screen == Screen.Player || screen == Screen.VodPlayer || screen == Screen.Catchup ||
+            screen == Screen.RecordingPlayer || live.currentUrl != null // the preview window holds a connection too
+        if (!watching) {
+            lastActive = now
+            sleepWarning = null
+            if (sleepAt in 1..now) setSleepTimer(0)
+            return
+        }
+        val inactiveAt = if (inactiveHours > 0) lastActive + inactiveHours * 60 * 60_000L else Long.MAX_VALUE
+        val timerAt = if (sleepAt > 0) sleepAt else Long.MAX_VALUE
+        val due = minOf(inactiveAt, timerAt)
+        when {
+            now >= due -> goToSleep(if (timerAt <= inactiveAt) "Stopped by the sleep timer." else "Stopped: no buttons pressed for $inactiveHours hours.")
+            due - now <= 60_000 -> sleepWarning = if (timerAt <= inactiveAt) "Sleep timer: stopping in a minute" else "Still watching? Stopping in a minute"
+            else -> sleepWarning = null
+        }
+    }
+
+    /** Stop playing and let go of the connection. Recordings carry on. */
+    fun goToSleep(message: String = "Stopped by the sleep timer.") {
+        setSleepTimer(0)
+        lastActive = uptime()
+        live.stop()
+        screen = if (offline) Screen.Downloads else Screen.Home
+        flash = message
+    }
+
+    init {
+        viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(1_000)
+                runCatching { sleepTick() }
+            }
+        }
+    }
+
     // ---------- On-screen clock ----------
     var clockMode by mutableStateOf(prefs.clock)
         private set
@@ -659,13 +761,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Apply the remembered subtitle choice to a player before something new plays. */
+    var audioLanguage by mutableStateOf(prefs.audioLanguage)
+        private set
+
+    /** Remember the audio language picked while watching; null goes back to each channel's own. */
+    fun setAudioLanguagePref(language: String?) {
+        audioLanguage = language
+        prefs.audioLanguage = language
+    }
+
+    /** Apply the remembered subtitle and audio choices to a player before something new plays. */
     fun applySubtitlePrefs(player: androidx.media3.common.Player) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
             .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, !subtitlesOn)
             .setPreferredTextLanguage(subtitleLang ?: "en")
             .setSelectUndeterminedTextLanguage(true)
+            .setPreferredAudioLanguage(audioLanguage)
             .build()
     }
 
@@ -701,7 +813,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 backupClients[sub.id] = c
                 backups[sub.id] = (backups[sub.id] ?: BackupSub()).copy(status = "Loading…")
                 try {
-                    runCatching { c.login() }.getOrNull()?.let { noteAccount(sub.id, it) }
+                    runCatching { c.login() }.getOrNull()?.let { noteAccount(sub.id, it); warnExpiry(sub) }
                     val favs = prefs.favourites(sub.id)
                     otherFavourites[sub.id] = favs
                     // Copying and indexing big lists runs off the main thread, so the remote stays responsive.
@@ -1349,6 +1461,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 selectedCategoryId = CATEGORY_ALL
                 screen = afterConnect ?: homeBase()
                 afterConnect = null
+                warnExpiry(sub)
                 loadGuide()
                 loadBackups()
             } catch (e: Exception) {
@@ -1601,6 +1714,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun noteAccount(subId: String, account: com.matchday.tv.data.AccountInfo) {
         account.maxConnections?.toIntOrNull()?.let { connectionLimits[subId] = it }
         serverClocks[subId] = account.serverOffsetMs to account.timezone
+        val ends = account.expiry?.trim()?.toLongOrNull()?.takeIf { it > 0 }
+        if (ends != null) expiries[subId] = ends * 1000 else expiries.remove(subId)
+    }
+
+    // ---------- When subscriptions run out ----------
+    /** End date per subscription, for providers that give one. Filled in at each sign-in. */
+    private val expiries = mutableStateMapOf<String, Long>()
+
+    /** "Runs out 12 Mar 2027", and whether that's within a week. Null when the provider doesn't say. */
+    fun expiryLine(subId: String): Pair<String, Boolean>? {
+        val at = expiries[subId] ?: return null
+        val left = at - System.currentTimeMillis()
+        val soon = left < 7 * DAY_MS
+        val date = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.UK).format(java.util.Date(at))
+        return when {
+            left <= 0 -> "Ran out $date"
+            !soon -> "Runs out $date"
+            else -> "Runs out ${daysLeft(at)} ($date)"
+        } to soon
+    }
+
+    /** Counted in calendar days, so "tomorrow" means tomorrow. */
+    private fun daysLeft(at: Long): String {
+        fun midnight(t: Long) = java.util.Calendar.getInstance().apply {
+            timeInMillis = t
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        return when (val d = Math.round((midnight(at) - midnight(System.currentTimeMillis())) / DAY_MS.toDouble())) {
+            0L -> "today"
+            1L -> "tomorrow"
+            else -> "in $d days"
+        }
+    }
+
+    /** In the last week, say so once a day (not in Kids mode, and never over another message). */
+    private fun warnExpiry(sub: Subscription) {
+        val at = expiries[sub.id] ?: return
+        val left = at - System.currentTimeMillis()
+        if (left <= 0 || left >= 7 * DAY_MS || kidsMode || flash != null) return
+        if (prefs.expiryWarned(sub.id) == today()) return
+        prefs.setExpiryWarned(sub.id, today())
+        flash = "${sub.name} runs out ${daysLeft(at)}. Renew with your provider to keep watching."
     }
 
     /** Load past programmes for a catch-up channel (once). */

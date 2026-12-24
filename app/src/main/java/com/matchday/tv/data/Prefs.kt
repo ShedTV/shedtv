@@ -206,6 +206,20 @@ class Prefs(context: Context) {
         get() = sp.getString("subtitleLanguage", null)
         set(value) = sp.edit().putString("subtitleLanguage", value).apply()
 
+    /** The audio language last picked while watching (null: whatever the channel or film starts with). */
+    var audioLanguage: String?
+        get() = sp.getString("audioLanguage", null)
+        set(value) = sp.edit().putString("audioLanguage", value).apply()
+
+    /** Hours without a button press before playback stops, or 0 for never. */
+    var inactiveHours: Int
+        get() = sp.getInt("inactiveHours", 0)
+        set(value) = sp.edit().putInt("inactiveHours", value).apply()
+
+    /** The day ("yyyymmdd") this subscription's "runs out soon" message last showed. */
+    fun expiryWarned(subId: String): String? = sp.getString("expiryWarned_$subId", null)
+    fun setExpiryWarned(subId: String, day: String) = sp.edit().putString("expiryWarned_$subId", day).apply()
+
     fun categoryOrder(subId: String): List<String> =
         sp.getString("catOrder_$subId", "").orEmpty().split('\u0001').filter { it.isNotEmpty() }
     fun setCategoryOrder(subId: String, ids: List<String>) =
