@@ -91,15 +91,16 @@ fun MultiviewScreen(vm: AppViewModel) {
     fun poke() { labels = true; labelsNonce++ }
     fun refocus() { runCatching { focus.requestFocus() } }
 
-    fun start(list: List<Channel?>) {
+    /** [added]: the channel just put on, which is the one to give way if there turn out to be too few connections. */
+    fun start(list: List<Channel?>, added: Int = 1) {
         channels = list
         val a = list[0] ?: return
         val b = list[1]
         if (b == null) slots[0].play(vm.multiStreams(vm.soloSources(a)))
         else {
             val plan = vm.planMultiview(a, b)
-            slots[0].play(vm.multiStreams(plan.first))
-            slots[1].play(vm.multiStreams(plan.second))
+            slots[0].play(vm.multiStreams(plan.first), persist = plan.short == null || added != 0)
+            slots[1].play(vm.multiStreams(plan.second), persist = plan.short == null || added != 1)
         }
         poke()
     }
@@ -115,7 +116,7 @@ fun MultiviewScreen(vm: AppViewModel) {
 
     fun put(slot: Int, ch: Channel) {
         closeList()
-        start(channels.toMutableList().also { it[slot] = ch })
+        start(channels.toMutableList().also { it[slot] = ch }, added = slot)
     }
 
     fun pick(slot: Int, ch: Channel) {

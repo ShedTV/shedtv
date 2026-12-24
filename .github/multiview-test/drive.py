@@ -41,7 +41,7 @@ def openmenu():
 # 1. Turning it on
 begin(["one"]); shot("01-live")
 go("Settings", "DPAD_LEFT", 3); go("Settings"); key("DPAD_CENTER", gap=2)
-go("Live TV"); key("DPAD_RIGHT", gap=1); go("Multiview"); shot("02-setting")
+go("TV & guide"); key("DPAD_RIGHT", gap=1); go("Multiview"); shot("02-setting")
 key("DPAD_CENTER", gap=1.5); shot("03-warning-one-connection"); print("focus:", focused())
 key("DPAD_LEFT", "DPAD_UP", "DPAD_DOWN"); print("focus stays in the warning:", focused())
 key("BACK", gap=1); print("after Back:", focused())
@@ -69,5 +69,5 @@ begin(["one", "spare"], True); openmenu(); go("Multiview"); key("DPAD_CENTER", g
 key("DPAD_DOWN", gap=1); key("DPAD_CENTER", gap=6); shot("21-two-subscriptions"); time.sleep(15); shot("22-still-going")
 mark("BACK, BACK"); key("BACK", gap=5); key("BACK", "BACK", gap=3); shot("23-list"); crash()
 begin(["one", "spare"]); go("Settings", "DPAD_LEFT", 3); go("Settings"); key("DPAD_CENTER", gap=2)
-go("Live TV"); key("DPAD_RIGHT", gap=1); go("Multiview"); key("DPAD_CENTER", gap=1.5); shot("24-warning-two-subscriptions"); crash()
+go("TV & guide"); key("DPAD_RIGHT", gap=1); go("Multiview"); key("DPAD_CENTER", gap=1.5); shot("24-warning-two-subscriptions"); crash()
 mark("DONE")

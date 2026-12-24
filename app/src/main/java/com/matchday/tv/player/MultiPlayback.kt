@@ -63,7 +63,9 @@ class MultiSlot(context: Context, private val onStruggling: () -> Unit) {
     private var streams: List<MultiStream> = emptyList()
     private var index = 0
     private var failures = 0
+    private var maxFailures = MAX_FAILURES
     private var released = false
+    private var reconnecting = false
     @Volatile private var agent = ""
 
     val player: ExoPlayer = run {
@@ -133,16 +135,24 @@ class MultiSlot(context: Context, private val onStruggling: () -> Unit) {
         })
     }
 
-    /** Play a channel from the first of [list], with the rest as fallbacks. Carries on if it's already playing it. */
-    fun play(list: List<MultiStream>) {
-        val same = list.isNotEmpty() && streams.getOrNull(index) == list.first() && player.playbackState != Player.STATE_IDLE
+    /**
+     * Play a channel from the first of [list], with the rest as fallbacks. Carries on if it's already playing it.
+     * [persist] off gives up the first time it's cut off: for a channel that may be one connection too many,
+     * where trying again would only knock the other one off, over and over.
+     */
+    fun play(list: List<MultiStream>, persist: Boolean = true) {
+        maxFailures = if (persist) MAX_FAILURES else 0
+        val same = list.isNotEmpty() && streams.getOrNull(index) == list.first() &&
+            (player.playbackState != Player.STATE_IDLE || reconnecting)
         streams = list
         index = 0
         if (same) return
         failures = 0
-        if (list.isEmpty()) { stop(); status = "Couldn't get this channel's address."; return }
+        // Let the old connection close before opening the new one, or the provider may count one too many and cut off the other picture.
+        stop()
+        if (list.isEmpty()) { status = "Couldn't get this channel's address."; return }
         status = "Connecting…"
-        open()
+        reconnectIn(HANDOVER_MS)
     }
 
     /** The silent picture doesn't decode sound at all: less work, and Dolby sound can only go to the TV once. */
@@ -156,6 +166,7 @@ class MultiSlot(context: Context, private val onStruggling: () -> Unit) {
 
     fun stop() {
         handler.removeCallbacksAndMessages(null)
+        reconnecting = false
         if (released) return
         player.stop()
         player.clearMediaItems()
@@ -175,8 +186,14 @@ class MultiSlot(context: Context, private val onStruggling: () -> Unit) {
         player.release()
     }
 
+    private fun reconnectIn(ms: Long) {
+        reconnecting = true
+        handler.postDelayed(reconnect, ms)
+    }
+
     private fun open() {
         handler.removeCallbacksAndMessages(null)
+        reconnecting = false
         val s = streams.getOrNull(index) ?: return
         if (released) return
         agent = s.userAgent
@@ -194,11 +211,11 @@ class MultiSlot(context: Context, private val onStruggling: () -> Unit) {
         // Let go of the connection while waiting, so the other picture can have it.
         stop()
         when {
-            failures > MAX_FAILURES -> status = "This channel keeps stopping.\nYour subscription may not allow another connection."
+            failures > maxFailures -> status = "This channel keeps stopping.\nYour subscription may not allow another connection."
             else -> {
                 if (failures >= 2 && index < streams.lastIndex) index++
-                status = "$what. Trying again… ($failures/$MAX_FAILURES)"
-                handler.postDelayed(reconnect, 1_500L * failures)
+                status = "$what. Trying again… ($failures/$maxFailures)"
+                reconnectIn(1_500L * failures)
             }
         }
     }
@@ -209,7 +226,7 @@ class MultiSlot(context: Context, private val onStruggling: () -> Unit) {
         if (index < streams.lastIndex) {
             index++
             status = "Trying another version…"
-            handler.postDelayed(reconnect, 500)
+            reconnectIn(HANDOVER_MS)
         } else {
             status = "This device can't show this channel\nat the same time as the other one."
         }
@@ -218,6 +235,7 @@ class MultiSlot(context: Context, private val onStruggling: () -> Unit) {
     private companion object {
         const val STUCK_MS = 15_000L
         const val SETTLED_MS = 20_000L
+        const val HANDOVER_MS = 500L
         const val MAX_FAILURES = 4
         val DECODER_ERRORS = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
     }
