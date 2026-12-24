@@ -33,7 +33,7 @@ class H(http.server.BaseHTTPRequestHandler):
             while len(LIVE[u])>=MAX[u]: o=LIVE[u].pop(0); o['cut']=True; log(f"CUT {u} {o['n']}")
             LIVE[u].append(c); log(f'OPEN {u} {n}')
             s.send_response(200); s.send_header('Content-Type','video/mp2t'); s.end_headers()
-            fn=f'{D}/s.ts'; rate=os.path.getsize(fn)/600*1.3
+            fn=f'{D}/s.ts'; rate=os.path.getsize(fn)/600*1.05
             try:
                 with open(fn,'rb') as h:
                     s.wfile.write(h.read(200000))

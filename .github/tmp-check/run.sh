@@ -34,7 +34,7 @@ cat > /tmp/matchday.xml <<X
 X
 adb push /tmp/matchday.xml /data/local/tmp/matchday.xml; adb shell chmod 644 /data/local/tmp/matchday.xml
 adb shell run-as $P mkdir -p shared_prefs; adb shell run-as $P cp /data/local/tmp/matchday.xml shared_prefs/matchday.xml
-python3 .github/tmp-check/server.py 480 $M & SP=$!; sleep 1
+python3 .github/tmp-check/server.py 360 $M & SP=$!; sleep 1
 adb logcat -c; start; ready; [ $S = other ] && sleep 15
 k 20; k 20; k 22; adb shell input keyevent --longpress 23; sleep 1.5; choose "Record this"; sleep 1; ok "planned" "$(count waiting)" 1
 sched | grep -o "sub&quot;:&quot;[a-z0-9]*" | tr '\n' ' '; echo
@@ -51,5 +51,6 @@ ok "no spare connection said" "$(grep -c "have a spare connection" /tmp/said | s
 if [ $S != full ]; then ok "nothing cut off" "$(grep -c CUT /tmp/streams)" 0; ok "all three running" "$(state | wc -w)" 3; fi
 [ $S = other ] && ok "recorded from the spare subscription" "$(grep -c 'OPEN u2 103' /tmp/streams)" 1
 show end; texts
+if [ $S = full ]; then sleep 60; texts; sleep 60; texts; sleep 40; show late; texts; state; echo; ok "recording never cut off" "$(grep -c "CUT u 103" /tmp/streams)" 0; echo "parts"; adb shell "ls -l $R/*"; fi
 cat /tmp/streams; adb logcat -d | grep -E "FATAL EXCEPTION" -A12 | head -40; kill $SP
 exit $FAIL
