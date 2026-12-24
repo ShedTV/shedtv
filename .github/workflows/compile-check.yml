@@ -1,9 +1,7 @@
-name: Compile check
+name: Compile check (temporary)
 on:
   push:
     branches: ['claude/project-thread-374lqr']
-permissions:
-  contents: read
 jobs:
   compile:
     runs-on: ubuntu-latest
@@ -14,8 +12,12 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - run: |
+      - name: Compile
+        run: |
           chmod +x gradlew
-          ./gradlew :app:compileDebugKotlin 2>&1 | tee build.log; test ${PIPESTATUS[0]} -eq 0
-      - if: failure()
-        run: grep -E '^e: ' build.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done
+          set -o pipefail
+          ./gradlew :app:compileDebugKotlin --stacktrace 2>&1 | tee build.log
+      - name: Report compiler errors
+        if: failure()
+        run: |
+          grep -E '^e: |What went wrong' -A2 build.log | head -60 | while IFS= read -r l; do echo "::error::$l"; done
