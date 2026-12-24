@@ -62,6 +62,7 @@ import kotlinx.coroutines.delay
 
 private val Amber = Color(0xFFFFB648)
 private const val LABELS_MS = 6_000L
+private const val STRUGGLING_MS = 15_000L
 
 /**
  * Two live channels at once, side by side or one in the corner of the other. One has the sound.
@@ -134,6 +135,12 @@ fun MultiviewScreen(vm: AppViewModel) {
     LaunchedEffect(channels) { channels.filterNotNull().forEach { vm.loadEpg(it) } }
     LaunchedEffect(labels, labelsNonce) { if (labels) { delay(LABELS_MS); labels = false } }
     LaunchedEffect(Unit) { if (picking == null) refocus() }
+
+    // Said once each time Multiview is opened, for long enough to read.
+    var strugglingShown by remember { mutableStateOf(false) }
+    LaunchedEffect(vm.multi.struggling) {
+        if (vm.multi.struggling) { strugglingShown = true; delay(STRUGGLING_MS); strugglingShown = false }
+    }
 
     // Home button or the TV going to sleep: let go of both connections, and pick up again on return.
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -208,21 +215,21 @@ fun MultiviewScreen(vm: AppViewModel) {
         if (both && !corner) {
             Label(vm, channels[main], sound == main, Modifier.offset(edge, halfTop + half * 9 / 16 + 10.dp).width(half))
             Label(vm, channels[1 - main], sound != main, Modifier.offset(edge + half + gap, halfTop + half * 9 / 16 + 10.dp).width(half))
-        } else if (both && labels) {
+        } else if (both && labels && !menuOpen) {
             val back = Modifier.background(Color(0xCC07090C), RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 8.dp)
-            Label(vm, channels[main], sound == main, Modifier.offset(edge, edge).widthIn(max = small).then(back))
+            Label(vm, channels[main], sound == main, Modifier.offset(edge, edge + 40.dp).widthIn(max = small).then(back))
             Label(vm, channels[1 - main], sound != main,
                 Modifier.align(Alignment.BottomEnd).padding(end = edge, bottom = edge + small * 9 / 16 + 8.dp).width(small).then(back))
         }
 
-        Column(Modifier.align(Alignment.TopCenter).padding(top = 22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (vm.multi.struggling && both && picking == null) {
-                Text(
-                    "⚠  This device is struggling with two channels. To go back to one: OK, then Watch full screen.",
-                    color = Amber, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.background(Color(0xE607090C), RoundedCornerShape(10.dp)).padding(horizontal = 16.dp, vertical = 9.dp),
-                )
-            }
+        val warnStruggling = strugglingShown && both && picking == null && !menuOpen
+        if (warnStruggling) {
+            Text(
+                "⚠  This device is struggling with two channels. To go back to one, press Back.",
+                color = Amber, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 22.dp)
+                    .background(Color(0xE607090C), RoundedCornerShape(10.dp)).padding(horizontal = 16.dp, vertical = 9.dp),
+            )
         }
         if (both && labels && picking == null && !menuOpen) {
             Text(
@@ -243,7 +250,7 @@ fun MultiviewScreen(vm: AppViewModel) {
                 ) { _, ch -> pick(slot, ch) }
             }
             Column(
-                Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = 32.dp).width(330.dp)
+                Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = 32.dp).width(350.dp)
                     .background(Color(0xE607090C), RoundedCornerShape(12.dp)).padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {

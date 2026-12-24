@@ -417,7 +417,7 @@ fun PlayerScreen(vm: AppViewModel) {
         ) {
             TrackMenu(
                 vm, player, onLastChannel = { vm.lastChannel() }, recordChannel = channel,
-                extraActions = if (vm.multiviewAvailable) listOf(MenuAction("◫  Multiview: add a second channel") { vm.openMultiview(channel) }) else emptyList(),
+                extraActions = if (vm.multiviewAvailable) listOf(MenuAction("◫  Multiview: add a channel") { vm.openMultiview(channel) }) else emptyList(),
             ) {
                 menuOpen = false
                 runCatching { focus.requestFocus() }

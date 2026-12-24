@@ -211,7 +211,7 @@ class MultiSlot(context: Context, private val onStruggling: () -> Unit) {
         // Let go of the connection while waiting, so the other picture can have it.
         stop()
         when {
-            failures > maxFailures -> status = "This channel keeps stopping.\nYour subscription may not allow another connection."
+            failures > maxFailures -> status = (if (maxFailures == 0) "This channel was cut off." else "This channel keeps stopping.") + "\nYour subscription may not allow another connection."
             else -> {
                 if (failures >= 2 && index < streams.lastIndex) index++
                 status = "$what. Trying again… ($failures/$maxFailures)"

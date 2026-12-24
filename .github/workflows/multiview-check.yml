@@ -23,7 +23,7 @@ jobs:
           i=0
           for src in "gradients=s=1280x720:r=25:c0=0x16324f:c1=0x3d7ea6:speed=0.02|HARBOUR NEWS" "gradients=s=1280x720:r=25:c0=0x1f4d2b:c1=0x8fbf5a:speed=0.02|GARDEN CHANNEL" "gradients=s=1280x720:r=25:c0=0x1f4d2b:c1=0x8fbf5a:speed=0.02|GARDEN CHANNEL UHD" "gradients=s=1280x720:r=25:c0=0x5a1e1e:c1=0xc9653b:speed=0.02|MATCH DAY ONE" "gradients=s=1280x720:r=25:c0=0x2b2140:c1=0x8a6fb0:speed=0.02|RETRO FILMS"; do
             i=$((i+1))
-            ffmpeg -v error -f lavfi -i "${src%%|*}" -f lavfi -i "sine=frequency=$((200*i)):sample_rate=48000" -t 240 \
+            ffmpeg -v error -f lavfi -i "${src%%|*}" -f lavfi -i "sine=frequency=$((200*i)):sample_rate=48000" -t 100 \
               -vf "drawtext=fontfile=$f:text='${src##*|}':fontsize=76:fontcolor=white:x=(w-tw)/2:y=(h-th)/2,drawtext=fontfile=$f:text='test picture %{pts\\:hms}':fontsize=30:fontcolor=white@0.8:x=(w-tw)/2:y=h*0.62" \
               -c:v libx264 -preset ultrafast -b:v 3M -g 25 -pix_fmt yuv420p -c:a aac -f mpegts /tmp/ch/$i.ts
           done

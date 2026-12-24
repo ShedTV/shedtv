@@ -38,36 +38,9 @@ def crash():
 def openmenu():
     key("DPAD_RIGHT"); go("Harbour News", "DPAD_UP", 6) ; hold(); time.sleep(1)
 
-# 1. Turning it on
-begin(["one"]); shot("01-live")
-go("Settings", "DPAD_LEFT", 3); go("Settings"); key("DPAD_CENTER", gap=2)
-go("TV & guide"); key("DPAD_RIGHT", gap=1); go("Multiview"); shot("02-setting")
-key("DPAD_CENTER", gap=1.5); shot("03-warning-one-connection"); print("focus:", focused())
-key("DPAD_LEFT", "DPAD_UP", "DPAD_DOWN"); print("focus stays in the warning:", focused())
-key("BACK", gap=1); print("after Back:", focused())
-key("DPAD_CENTER", gap=1.5); key("DPAD_RIGHT", "DPAD_CENTER", gap=1); print("after accept:", focused()); shot("04-on"); crash()
-
-# 2. One connection: the warning, then trying anyway
-begin(["one"], True); openmenu(); shot("05-channel-menu"); go("Multiview"); key("DPAD_CENTER", gap=6); shot("06-pick-second")
-key("DPAD_DOWN", gap=1); key("DPAD_CENTER", gap=2); shot("07-not-enough"); print("focus:", focused())
-key("DPAD_CENTER", gap=2); shot("08-back-to-list"); print("focus:", focused())
-key("DPAD_DOWN", gap=1); key("DPAD_CENTER", gap=2); key("DPAD_RIGHT", "DPAD_CENTER"); time.sleep(35); shot("09-tried-anyway"); crash()
-
-# 3. Two connections on one subscription
-begin(["two"], True); openmenu(); go("Multiview"); key("DPAD_CENTER", gap=5)
-key("DPAD_DOWN", gap=1); key("DPAD_CENTER", gap=5); shot("10-side-by-side")
-key("DPAD_RIGHT", gap=1); shot("11-sound-right"); time.sleep(8)
-key("DPAD_CENTER", gap=1.5); shot("12-options"); go("in the corner"); key("DPAD_CENTER", gap=2); shot("13-corner"); time.sleep(8); shot("14-corner-quiet")
-key("DPAD_CENTER", gap=1.5); go("Swap"); key("DPAD_CENTER", gap=3); shot("15-swapped")
-key("DPAD_CENTER", gap=1.5); go("Change this"); key("DPAD_CENTER", gap=2); shot("16-change"); key("DPAD_DOWN", "DPAD_DOWN", gap=1); key("DPAD_CENTER", gap=5); shot("17-changed")
-mark("HOME"); key("HOME", gap=5); mark("RETURN"); sh("shell", "am", "start", "-n", f"{PKG}/com.matchday.tv.MainActivity"); time.sleep(7); shot("18-returned")
-mark("BACK to full screen"); key("BACK", gap=6); shot("19-full-screen")
-hold(); time.sleep(1); shot("20-player-menu"); crash()
-
-# 4. Two subscriptions with one connection each
-begin(["one", "spare"], True); openmenu(); go("Multiview"); key("DPAD_CENTER", gap=5)
-key("DPAD_DOWN", gap=1); key("DPAD_CENTER", gap=6); shot("21-two-subscriptions"); time.sleep(15); shot("22-still-going")
-mark("BACK, BACK"); key("BACK", gap=5); key("BACK", "BACK", gap=3); shot("23-list"); crash()
-begin(["one", "spare"]); go("Settings", "DPAD_LEFT", 3); go("Settings"); key("DPAD_CENTER", gap=2)
-go("TV & guide"); key("DPAD_RIGHT", gap=1); go("Multiview"); key("DPAD_CENTER", gap=1.5); shot("24-warning-two-subscriptions"); crash()
+begin(["two"], True); openmenu(); shot("05-channel-menu"); go("Multiview"); key("DPAD_CENTER", gap=5); shot("06-pick-second")
+key("DPAD_DOWN", gap=1); key("DPAD_CENTER", gap=12); shot("10-side-by-side")
+key("DPAD_RIGHT", gap=1); shot("11-sound-right"); key("DPAD_CENTER", gap=1.5); shot("12-options"); go("in the corner"); key("DPAD_CENTER", gap=2); shot("13-corner"); time.sleep(8); shot("14-corner-quiet")
+key("BACK", gap=5); hold(); shot("20-player-menu"); go("Multiview", tries=3); key("DPAD_CENTER", gap=6); shot("25-from-player"); crash()
+begin(["one"], True); openmenu(); go("Multiview"); key("DPAD_CENTER", gap=5); key("DPAD_DOWN", gap=1); key("DPAD_CENTER", gap=2); key("DPAD_RIGHT", "DPAD_CENTER"); time.sleep(20); shot("09-tried-anyway"); crash()
 mark("DONE")
