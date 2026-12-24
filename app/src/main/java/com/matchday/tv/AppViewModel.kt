@@ -1200,10 +1200,131 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return (listOf(original) + own.take(5) + elsewhere.take(4)).take(10)
     }
 
-    /** Go straight to a channel from anywhere (kick-off alerts). */
+    /** Go straight to a channel from anywhere (kick-off alerts, reminders). */
     fun jumpToChannel(channel: Channel) {
-        val from = if (screen == Screen.Player || screen == Screen.VodPlayer) returnScreen else screen
+        val from = when (screen) {
+            Screen.Player, Screen.VodPlayer -> returnScreen
+            // Back shouldn't restart what was interrupted.
+            Screen.Catchup -> catchup?.returnTo ?: homeBase()
+            Screen.RecordingPlayer -> Screen.Recordings
+            else -> screen
+        }
         play(channel, from)
+    }
+
+    // ---------- Reminders set from the guide ----------
+    val reminders = Reminders(app)
+
+    /** Set by the activity: reminders only pop up while ShedTV is on screen. */
+    var inForeground = false
+
+    private fun reminderKey(channel: Channel, entry: EpgEntry) =
+        Reminder.keyOf(channel.subId ?: activeSubscription?.id ?: "", channel.streamId, entry.start)
+
+    fun hasReminder(channel: Channel, entry: EpgEntry) = reminders.items.isNotEmpty() && reminders.has(reminderKey(channel, entry))
+
+    fun toggleReminder(channel: Channel, entry: EpgEntry) {
+        val key = reminderKey(channel, entry)
+        if (reminders.has(key)) {
+            reminders.remove(key)
+            flash = "Reminder for ${entry.title} removed."
+            return
+        }
+        if (!entry.isUpcoming()) { flash = "${entry.title} has already started."; return }
+        val sub = channel.subId ?: activeSubscription?.id ?: return
+        reminders.add(Reminder(sub, channel.streamId, channel.nameKey, entry.title, entry.start, entry.end))
+        flash = "Reminder set. If ShedTV is open at ${com.matchday.tv.ui.formatTime(entry.start)}, it will change to ${channelLabel(channel)}."
+    }
+
+    /** The reminder's channel, if its subscription has loaded. */
+    private fun reminderChannel(r: Reminder): Channel? {
+        val list = if (r.subId == activeSubscription?.id) allChannels else backups[r.subId]?.channels.orEmpty()
+        return list.firstOrNull { it.streamId == r.streamId && it.nameKey == r.nameKey }
+            ?: list.firstOrNull { it.nameKey == r.nameKey }
+            ?: list.firstOrNull { it.streamId == r.streamId }
+    }
+
+    /** Screens a reminder shouldn't interrupt: signing in, filling in a form, a PIN pad, or Kids mode's "time's up". */
+    private fun reminderMustWait(): Boolean = client == null || !inForeground || pinRequest != null || kidsStop != null ||
+        screen in setOf(Screen.Login, Screen.Loading, Screen.EditSubscription, Screen.ReceiveSetup, Screen.SendSetup, Screen.KidsSetup)
+
+    private fun isWatching(channel: Channel): Boolean =
+        screen == Screen.Player && currentChannel?.let { cur -> sourcesFor(channel).any { it.uid == cur.uid } } == true
+
+    private fun reminderTick() {
+        val now = System.currentTimeMillis()
+        val open = reminders.popup
+        if (open != null) {
+            when {
+                reminderMustWait() -> reminders.popup = null // comes back afterwards if the programme is still on
+                open.autoSwitch && now >= open.reminder.start -> watchReminder()
+                !open.autoSwitch && now >= maxOf(open.shownAt, open.reminder.start) + Reminders.LEAD_MS -> dismissReminder()
+            }
+            return
+        }
+        if (reminders.items.isEmpty() || reminderMustWait()) return
+        for (r in reminders.due(now)) {
+            val ch = reminderChannel(r) ?: continue
+            // Kids mode: only channels it allows.
+            if (kidsMode && (ch.subId != null || ch.categoryId !in kidsLive)) continue
+            if (isWatching(ch)) {
+                reminders.remove(r.key)
+                flash = "${r.title} is starting on this channel."
+                continue
+            }
+            val locked = ch.subId == null && isLocked(ch.categoryId.orEmpty())
+            // Late (ShedTV was closed, or another reminder came first), locked, or it could spoil a recording: ask rather than switch.
+            val auto = now < r.start && !locked && recordingConflict(ch) == null
+            reminders.popup = ReminderPopup(r, ch, auto, locked, now)
+            return
+        }
+    }
+
+    /** OK on the pop-up, or its countdown reaching zero. */
+    fun watchReminder() {
+        val p = reminders.popup ?: return
+        dismissReminder()
+        if (p.locked) askPin("Enter your PIN to watch this channel") { jumpToChannel(p.channel) }
+        else jumpToChannel(p.channel)
+    }
+
+    /** Back on the pop-up: stay on what you're watching. */
+    fun dismissReminder() {
+        val p = reminders.popup ?: return
+        reminders.popup = null
+        reminders.remove(p.reminder.key)
+    }
+
+    /** The key the pop-up has taken, until it's let go: the screen underneath mustn't see half a press. */
+    private var reminderHeldKey: Int? = null
+
+    /** The pop-up gets OK and Back first, whatever screen is underneath. True when it used the key. */
+    fun onReminderKey(event: android.view.KeyEvent): Boolean {
+        val code = event.keyCode
+        val down = event.action == android.view.KeyEvent.ACTION_DOWN
+        if (code == reminderHeldKey && !(down && event.repeatCount == 0)) {
+            if (!down) reminderHeldKey = null
+            return true
+        }
+        val p = reminders.popup ?: return false
+        // A press just as it appears was meant for the screen underneath.
+        if (!down || event.repeatCount > 0 || System.currentTimeMillis() - p.shownAt < 800) return false
+        when (code) {
+            android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER -> watchReminder()
+            android.view.KeyEvent.KEYCODE_BACK -> dismissReminder()
+            else -> return false
+        }
+        reminderHeldKey = code
+        return true
+    }
+
+    init {
+        viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(1_000)
+                runCatching { reminderTick() }
+            }
+        }
     }
 
     /** Save a new or edited subscription from the form, then connect to it. */

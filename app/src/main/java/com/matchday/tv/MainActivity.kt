@@ -56,8 +56,19 @@ import com.matchday.tv.ui.PlayerScreen
 class MainActivity : ComponentActivity() {
     private val appVm: AppViewModel by viewModels()
 
+    override fun onStart() {
+        super.onStart()
+        appVm.inForeground = true
+    }
+
+    /** A reminder's pop-up gets OK and Back before the screen underneath. */
+    @android.annotation.SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        appVm.onReminderKey(event) || super.dispatchKeyEvent(event)
+
     override fun onStop() {
         super.onStop()
+        appVm.inForeground = false
         // Home button or the TV going to sleep: close the provider connection.
         appVm.live.stop()
     }
@@ -115,7 +126,8 @@ private fun App(vm: AppViewModel) {
     val quiet = vm.screen == Screen.Login || vm.screen == Screen.Loading || vm.screen == Screen.EditSubscription
     val alreadyWatching = vm.screen == Screen.Player && alert != null &&
         vm.sourcesFor(alert.channel).any { it.streamId == vm.currentChannel?.streamId }
-    val showAlert = alert != null && !quiet && !alreadyWatching
+    val reminder = vm.reminders.popup
+    val showAlert = alert != null && !quiet && !alreadyWatching && reminder == null
     LaunchedEffect(alert) {
         if (alert != null) {
             delay(30_000)
@@ -167,6 +179,7 @@ private fun App(vm: AppViewModel) {
                 }
             }
         }
+        if (reminder != null) com.matchday.tv.ui.ReminderCard(vm, reminder, Modifier.align(Alignment.TopCenter).padding(top = 20.dp))
     }
 }
 
