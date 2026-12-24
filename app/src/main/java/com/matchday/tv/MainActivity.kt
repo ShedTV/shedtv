@@ -77,7 +77,8 @@ class MainActivity : ComponentActivity() {
             if (event.action == android.view.KeyEvent.ACTION_UP) swallowKey = 0
             return true
         }
-        return super.dispatchKeyEvent(event)
+        // A reminder's pop-up gets OK and Back before the screen underneath.
+        return appVm.onReminderKey(event) || super.dispatchKeyEvent(event)
     }
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
@@ -145,7 +146,8 @@ private fun App(vm: AppViewModel) {
     val quiet = vm.screen == Screen.Login || vm.screen == Screen.Loading || vm.screen == Screen.EditSubscription
     val alreadyWatching = vm.screen == Screen.Player && alert != null &&
         vm.sourcesFor(alert.channel).any { it.streamId == vm.currentChannel?.streamId }
-    val showAlert = alert != null && !quiet && !alreadyWatching
+    val reminder = vm.reminders.popup
+    val showAlert = alert != null && !quiet && !alreadyWatching && reminder == null
     LaunchedEffect(alert) {
         if (alert != null) {
             delay(30_000)
@@ -210,6 +212,7 @@ private fun App(vm: AppViewModel) {
                 }
             }
         }
+        if (reminder != null) com.matchday.tv.ui.ReminderCard(vm, reminder, Modifier.align(Alignment.TopCenter).padding(top = 20.dp))
     }
 }
 
