@@ -313,6 +313,9 @@ private fun SubscriptionSettings(vm: AppViewModel) {
                             val kind = if (sub.playlist) "M3U playlist" else "${sub.host}  ·  ${sub.username}"
                             Text(kind + (if (!isActive && vm.useBackups) vm.backups[sub.id]?.status?.let { "  ·  $it" }.orEmpty() else ""),
                                 fontSize = 12.sp, color = LocalContentColor.current.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            vm.expiryLine(sub.id)?.let { (line, soon) ->
+                                Text(line, fontSize = 12.sp, maxLines = 1, color = if (soon) TagColour else LocalContentColor.current.copy(alpha = 0.7f))
+                            }
                         }
                         if (isActive) Text("IN USE", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     }
@@ -465,6 +468,20 @@ private fun PlaybackSettings(vm: AppViewModel) {
         "No effect on speed. Not every channel broadcasts subtitles.",
         on = vm.subtitlesEnabled, onText = "When available",
     ) { vm.setSubtitlePref(it, null) }
+
+    SettingRow(
+        "Audio language",
+        "When a channel, film or episode has more than one language, ShedTV picks this one. It remembers the last language you chose while watching (hold OK, or press ☰, then Audio). Press OK here to forget it and use whatever each channel starts with.",
+        "No effect on speed. Only works where the provider labels the languages.",
+        value = vm.audioLanguage?.let { l -> java.util.Locale.forLanguageTag(l).displayLanguage.ifBlank { l } } ?: "Channel's own",
+    ) { vm.setAudioLanguagePref(null) }
+
+    ChoiceRow(
+        "Stop when nobody's watching",
+        "If no button has been pressed for this long, ShedTV asks if you're still there, then stops a minute later. Handy if you fall asleep, and it frees your connection. For a one-off, use the sleep timer while watching: hold OK, or press ☰.",
+        "Recordings carry on.",
+        options = listOf(0 to "Never", 2 to "After 2 hours", 3 to "After 3 hours", 4 to "After 4 hours", 6 to "After 6 hours"), current = vm.inactiveHours,
+    ) { vm.chooseInactiveHours(it) }
 
     ToggleRow(
         "Stay at 50Hz",

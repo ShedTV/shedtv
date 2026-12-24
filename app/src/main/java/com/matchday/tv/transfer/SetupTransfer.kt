@@ -57,7 +57,7 @@ object SetupTransfer {
 
     private const val PREFS = "matchday"
     private val settingsKeys = setOf(
-        "accent", "animations", "clock", "downloadWifiOnly", "guideRows", "highContrast", "liveRewind", "menuHidden", "menuOrder",
+        "accent", "animations", "audioLanguage", "clock", "downloadWifiOnly", "guideRows", "highContrast", "inactiveHours", "liveRewind", "menuHidden", "menuOrder",
         "mergeQualities", "okAction", "preview", "previewSound", "recording", "startScreen", "stay50Hz", "subtitleLanguage", "subtitles", "textScale", "theme", "useBackups",
     )
 
