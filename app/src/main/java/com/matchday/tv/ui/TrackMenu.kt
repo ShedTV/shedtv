@@ -107,7 +107,7 @@ fun OptionsPanel(title: String, subtitle: String, actions: List<MenuAction>, onC
 
 /** Options while watching: subtitles, audio and (for live TV) last channel. */
 @Composable
-fun TrackMenu(vm: AppViewModel, player: Player, onLastChannel: (() -> Unit)?, recordChannel: com.matchday.tv.data.Channel? = null, extraActions: List<MenuAction> = emptyList(), onClose: () -> Unit) {
+fun TrackMenu(vm: AppViewModel, player: Player, onLastChannel: (() -> Unit)?, recordChannel: com.matchday.tv.data.Channel? = null, extraActions: List<MenuAction> = emptyList(), episode: Boolean = false, onClose: () -> Unit) {
     var tracks by remember { mutableStateOf(player.currentTracks) }
     var nonce by remember { mutableIntStateOf(0) }
     DisposableEffect(player) {
@@ -207,10 +207,44 @@ fun TrackMenu(vm: AppViewModel, player: Player, onLastChannel: (() -> Unit)?, re
                     MenuItem(trackLabel(g.getTrackFormat(i), i), g.isTrackSelected(i), firstMod()) {
                         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                             .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)).build()
+                        g.getTrackFormat(i).language?.takeIf { it.isNotBlank() && it != "und" }?.let { vm.setAudioLanguagePref(it) }
                         nonce++
                     }
                 }
             }
+        }
+
+        Section("SLEEP TIMER")
+        SleepTimerRow(vm, recordChannel, episode, firstMod())
+    }
+}
+
+/** OK steps through the choices. Live TV can stop when the programme ends, a series when the episode does. */
+@Composable
+private fun SleepTimerRow(vm: AppViewModel, channel: com.matchday.tv.data.Channel?, episode: Boolean, modifier: Modifier) {
+    val now = System.currentTimeMillis()
+    val programmeEnd = channel?.let { c -> vm.programmesFor(c).firstOrNull { it.isOn(now) }?.end }?.takeIf { it - now > 2 * 60_000 }
+    val choices = buildList {
+        add(0)
+        if (programmeEnd != null) add(com.matchday.tv.SLEEP_PROGRAMME)
+        if (episode) add(com.matchday.tv.SLEEP_EPISODE)
+        addAll(listOf(15, 30, 45, 60, 90, 120))
+    }
+    val choice = vm.sleepChoice
+    val stops = vm.sleepClock()?.let { " (stops ${formatTime(it)})" }.orEmpty()
+    val label = when (choice) {
+        0 -> "Off"
+        com.matchday.tv.SLEEP_PROGRAMME -> "End of programme$stops"
+        com.matchday.tv.SLEEP_EPISODE -> "End of this episode"
+        else -> "$choice minutes$stops"
+    }
+    FocusTile(
+        onClick = { vm.setSleepTimer(choices[(choices.indexOf(choice) + 1).mod(choices.size)], programmeEnd ?: 0) },
+        selected = choice != 0, corner = 10.dp, focusedScale = 1.03f, modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+            Text(label, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("OK changes it", fontSize = 11.sp, color = LocalContentColor.current.copy(alpha = 0.65f))
         }
     }
 }
