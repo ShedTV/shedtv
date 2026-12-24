@@ -36,8 +36,8 @@ object RecordingScheduler {
 
     /** The open app, so a starting recording can work round what's being watched. */
     interface Viewer {
-        /** The subscription streaming right now, if any. */
-        fun busySub(): String?
+        /** The subscription behind each connection in use right now. Multiview uses two, maybe on the same one. */
+        fun busySubs(): List<String>
         /** Live TV is showing one of these on a one-connection subscription. */
         fun sharesConnection(sources: List<ScheduledSource>): Boolean
         fun release()
@@ -165,7 +165,8 @@ object RecordingScheduler {
         val subs = prefs.subscriptions.associateBy { it.id }
         val open = viewer
         val sharing = open?.sharesConnection(item.sources) == true
-        val busy = RecorderManager.activeSubs() + listOfNotNull(open?.busySub().takeIf { !sharing })
+        val watching = open?.busySubs().orEmpty()
+        val busy = RecorderManager.activeSubs() + (if (sharing) emptyList() else watching)
         val ordered = ScheduleRules.freeFirst(item.sources, busy, ::limit)
         val sources = ordered.mapNotNull { s ->
             val sub = subs[s.subId] ?: return@mapNotNull null
@@ -181,7 +182,7 @@ object RecordingScheduler {
         when {
             open == null -> Unit
             sharing -> { open.follow(id); open.say("Recording ${item.title}.") }
-            first != null && open.busySub() == first && busy.count { it == first } >= limit(first) ->
+            first != null && first in watching && busy.count { it == first } >= limit(first) ->
                 open.say("Recording ${item.title}. ${subs[first]?.name.orEmpty()} doesn't have a spare connection, so what you're watching may stop.")
             else -> open.say("Recording ${item.title}.")
         }

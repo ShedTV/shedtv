@@ -673,11 +673,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         schedule.viewer = object : com.matchday.tv.record.RecordingScheduler.Viewer {
             private fun watchingSub(): String? = live.currentStreamId?.let { subOfUid(it) ?: activeSubscription?.id }
 
-            override fun busySub(): String? = watchingSub() ?: when {
-                screen == Screen.Catchup -> catchup?.channel?.let { it.subId ?: activeSubscription?.id }
-                screen == Screen.VodPlayer && library.playing?.downloadId == null -> activeSubscription?.id
-                else -> null
-            }
+            override fun busySubs(): List<String> = if (screen == Screen.Multiview) multi.busySubs() else listOfNotNull(
+                watchingSub() ?: when {
+                    screen == Screen.Catchup -> catchup?.channel?.let { it.subId ?: activeSubscription?.id }
+                    screen == Screen.VodPlayer && library.playing?.downloadId == null -> activeSubscription?.id
+                    else -> null
+                }
+            )
 
             override fun sharesConnection(sources: List<com.matchday.tv.record.ScheduledSource>): Boolean {
                 val uid = live.currentStreamId ?: return false
@@ -2331,5 +2333,5 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun multiStreams(sources: List<Channel>): List<com.matchday.tv.player.MultiStream> =
-        sources.mapNotNull { c -> streamUrl(c)?.let { com.matchday.tv.player.MultiStream(it, agentFor(c.subId)) } }
+        sources.mapNotNull { c -> streamUrl(c)?.let { com.matchday.tv.player.MultiStream(it, agentFor(c.subId), subIdOf(c)) } }
 }
