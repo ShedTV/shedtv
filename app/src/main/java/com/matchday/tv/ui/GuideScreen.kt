@@ -191,6 +191,10 @@ fun GuideScreen(vm: AppViewModel) {
     fun closeMenu() { menuFor = null; runCatching { gridFocus.requestFocus() } }
     var renamingChannel by remember { mutableStateOf<Channel?>(null) }
     BackHandler(enabled = menuFor != null) { closeMenu() }
+    // Moving a favourite: Up and Down move it, OK or Back puts it down.
+    var moving by remember { mutableStateOf<Channel?>(null) }
+    LaunchedEffect(vm.selectedCategoryId) { moving = null }
+    BackHandler(enabled = moving != null && menuFor == null) { moving = null }
     fun record(ch: Channel, entry: com.matchday.tv.data.EpgEntry?) {
         val t = System.currentTimeMillis()
         when {
@@ -277,6 +281,22 @@ fun GuideScreen(vm: AppViewModel) {
                             val blocks = rowBlocks(ch)
                             val cur = selectedIn(blocks) ?: return@onPreviewKeyEvent false
                             val okKey = e.key.nativeKeyCode.let { it == AndroidKeyEvent.KEYCODE_DPAD_CENTER || it == AndroidKeyEvent.KEYCODE_ENTER }
+                            if (moving?.uid == ch.uid) {
+                                // Every key is ours while moving, so OK can't also start the channel.
+                                val down = e.type == KeyEventType.KeyDown
+                                when (e.key.nativeKeyCode) {
+                                    AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN -> if (down) {
+                                        val d = if (e.key.nativeKeyCode == AndroidKeyEvent.KEYCODE_DPAD_UP) -1 else 1
+                                        vm.moveFavourite(ch, d)
+                                        row = (row + d).mod(channels.size)
+                                        vm.lastFocusedChannelId = ch.uid
+                                    }
+                                    AndroidKeyEvent.KEYCODE_MENU -> if (down) { moving = null; menuFor = ch to cur }
+                                    AndroidKeyEvent.KEYCODE_BACK -> return@onPreviewKeyEvent false
+                                    else -> if (okKey && !down) moving = null
+                                }
+                                return@onPreviewKeyEvent true
+                            }
                             if (okKey && e.type == KeyEventType.KeyDown) {
                                 if (e.nativeKeyEvent.repeatCount == 0) okDown = true
                                 else if (okDown) { okDown = false; swallowOk = true; menuFor = ch to cur }
@@ -420,6 +440,7 @@ fun GuideScreen(vm: AppViewModel) {
                                     blocks = visible,
                                     selected = if (index == row && gridFocused == 1) selectedBlock else null,
                                     rowSelected = index == row,
+                                    moving = moving?.uid == ch.uid,
                                     now = now,
                                     x = ::x,
                                     windowStart = windowStart,
@@ -477,6 +498,9 @@ fun GuideScreen(vm: AppViewModel) {
                 if (ch.hasArchive && windowStart >= floorHalfHour(t)) add(MenuAction("⟲  Earlier programmes (catch-up)") { lookBack() })
                 if (windowStart < floorHalfHour(t)) add(MenuAction("▶  Back to now") { windowStart = floorHalfHour(System.currentTimeMillis()); anchor = System.currentTimeMillis() })
                 add(MenuAction(if (vm.isFavourite(ch)) "★  Remove from favourites" else "☆  Add to favourites") { vm.toggleFavourite(ch) })
+                if (vm.selectedCategoryId == com.matchday.tv.CATEGORY_FAVOURITES && vm.isFavourite(ch) && channels.size > 1) {
+                    add(MenuAction("⇅  Move") { moving = ch; row = channels.indexOfFirst { it.uid == ch.uid }.coerceAtLeast(0) })
+                }
                 if (vm.canRename(ch)) {
                     add(MenuAction("✎  Rename channel") { renamingChannel = ch })
                     if (vm.isRenamed(ch)) add(MenuAction("↺  Reset to original name") { vm.resetChannelName(ch) })
@@ -546,6 +570,7 @@ private fun GuideRow(
     blocks: List<Block>,
     selected: Block?,
     rowSelected: Boolean,
+    moving: Boolean = false,
     now: Long,
     x: (Long) -> Dp,
     windowStart: Long,
@@ -571,7 +596,8 @@ private fun GuideRow(
             Text(channel.num.toString(), color = Palette.TextMuted, fontSize = 11.sp, modifier = Modifier.width(26.dp))
             ChannelLogo(channel, 28)
             Text(
-                channel.name, color = if (rowSelected) Palette.Accent else Palette.Text, fontSize = 12.sp, lineHeight = 13.sp,
+                if (moving) "⇅ ▲▼ to move · OK when done" else channel.name,
+                color = if (rowSelected) Palette.Accent else Palette.Text, fontSize = 12.sp, lineHeight = 13.sp,
                 fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
         }
