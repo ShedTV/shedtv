@@ -238,16 +238,6 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("preview", true)
         set(value) = sp.edit().putBoolean("preview", value).apply()
 
-    /** Not copied between devices: each one should see its own warning first. */
-    var multiview: Boolean
-        get() = sp.getBoolean("multiview", false)
-        set(value) = sp.edit().putBoolean("multiview", value).apply()
-
-    /** Multiview: one channel in the corner of the other, rather than side by side. */
-    var multiCorner: Boolean
-        get() = sp.getBoolean("multiCorner", false)
-        set(value) = sp.edit().putBoolean("multiCorner", value).apply()
-
     var stay50Hz: Boolean
         get() = sp.getBoolean("stay50Hz", false)
         set(value) = sp.edit().putBoolean("stay50Hz", value).apply()
@@ -264,6 +254,16 @@ class Prefs(context: Context) {
     var autoUpdate: Boolean
         get() = sp.getBoolean("autoUpdate", true)
         set(value) = sp.edit().putBoolean("autoUpdate", value).apply()
+
+    /** Not copied between devices: each one should see its own warning first. */
+    var multiview: Boolean
+        get() = sp.getBoolean("multiview", false)
+        set(value) = sp.edit().putBoolean("multiview", value).apply()
+
+    /** Multiview: one channel in the corner of the other, rather than side by side. */
+    var multiCorner: Boolean
+        get() = sp.getBoolean("multiCorner", false)
+        set(value) = sp.edit().putBoolean("multiCorner", value).apply()
 
     var animations: Boolean
         // Off for new installs; anyone who already had ShedTV keeps what they had.
