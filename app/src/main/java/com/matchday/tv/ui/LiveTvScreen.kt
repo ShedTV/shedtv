@@ -283,6 +283,7 @@ fun LiveTvScreen(vm: AppViewModel) {
                         add(MenuAction("✎  Rename channel") { renamingChannel = ch })
                         if (vm.isRenamed(ch)) add(MenuAction("↺  Reset to original name") { vm.resetChannelName(ch) })
                     }
+                    if (vm.multiviewAvailable) add(MenuAction("◫  Multiview: watch with another channel") { vm.openMultiview(ch, com.matchday.tv.Screen.Live) })
                     add(MenuAction("↗  Open in another player") { vm.openExternal(ch) })
                     add(MenuAction("☰  Manage categories") { vm.navigate(com.matchday.tv.Screen.Categories) })
                 },

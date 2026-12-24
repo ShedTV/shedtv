@@ -36,6 +36,7 @@ sealed interface Screen {
     data object SeriesDetails : Screen
     data object VodPlayer : Screen
     data object Player : Screen
+    data object Multiview : Screen
     data object Settings : Screen
     data object Search : Screen
     data object Categories : Screen
@@ -484,7 +485,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (appHidden) return
         val now = uptime()
         val watching = screen == Screen.Player || screen == Screen.VodPlayer || screen == Screen.Catchup ||
-            screen == Screen.RecordingPlayer || live.currentUrl != null // the preview window holds a connection too
+            screen == Screen.RecordingPlayer || screen == Screen.Multiview || live.currentUrl != null // the preview window holds a connection too
         if (!watching) {
             lastActive = now
             sleepWarning = null
@@ -641,13 +642,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun holdDownloadsFor(s: Screen) {
-        val watching = s == Screen.Player || s == Screen.Catchup || s == Screen.VodPlayer && library.playing?.downloadId == null ||
+        val watching = s == Screen.Player || s == Screen.Multiview || s == Screen.Catchup || s == Screen.VodPlayer && library.playing?.downloadId == null ||
             (previewEnabled && (s == Screen.Live || s == Screen.Guide))
         val sub = activeSubscription?.id
-        val hold = if (watching && sub != null && limitFor(null) <= 1) sub else null
+        val hold = if (watching && sub != null && (limitFor(null) <= 1 || s == Screen.Multiview)) sub else null
         val dm = com.matchday.tv.download.DownloadManager
         if (hold != null && dm.holdSub != hold && dm.items.any { it.status == "downloading" && it.subId == hold }) {
-            flash = "Downloads paused while you watch (1 connection). They carry on afterwards."
+            flash = if (s == Screen.Multiview) "Downloads paused during Multiview. They carry on afterwards."
+            else "Downloads paused while you watch (1 connection). They carry on afterwards."
         }
         dm.hold(hold)
     }
@@ -1167,6 +1169,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The single live player, shared by the previews and full screen. */
     val live = com.matchday.tv.player.LivePlayback(app)
 
+    /** The pair of players behind Multiview. */
+    val multi = com.matchday.tv.player.MultiPlayback(app)
+
     var previewEnabled by mutableStateOf(prefs.preview)
         private set
 
@@ -1225,11 +1230,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun onScreenShown(s: Screen) {
         val keep = s == Screen.Player || (previewEnabled && (s == Screen.Live || s == Screen.Guide))
         if (!keep) live.stop()
+        if (s != Screen.Multiview) multi.release()
         holdDownloadsFor(s)
     }
 
     override fun onCleared() {
         live.release()
+        multi.release()
         super.onCleared()
     }
 
@@ -1314,7 +1321,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Go straight to a channel from anywhere (kick-off alerts). */
     fun jumpToChannel(channel: Channel) {
-        val from = if (screen == Screen.Player || screen == Screen.VodPlayer) returnScreen else screen
+        val from = if (screen == Screen.Player || screen == Screen.Multiview || screen == Screen.VodPlayer) returnScreen else screen
         play(channel, from)
     }
 
@@ -1929,4 +1936,96 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun closePlayer() {
         screen = returnScreen
     }
+
+    // ---------- Multiview: two live channels at once ----------
+
+    /** Off unless turned on in Settings, past a warning about connections and slow devices. */
+    var multiview by mutableStateOf(prefs.multiview)
+        private set
+    /** Kids mode counts what's watched one channel at a time, so it stays out of there. */
+    val multiviewAvailable: Boolean get() = multiview && !kidsMode
+    var multiviewWarning by mutableStateOf(false)
+        private set
+    var multiCorner by mutableStateOf(prefs.multiCorner)
+        private set
+
+    fun turnMultiview(on: Boolean) {
+        if (on) multiviewWarning = true else { multiview = false; prefs.multiview = false }
+    }
+
+    fun answerMultiviewWarning(accepted: Boolean) {
+        multiviewWarning = false
+        if (accepted) { multiview = true; prefs.multiview = true }
+    }
+
+    fun chooseMultiCorner(corner: Boolean) { multiCorner = corner; prefs.multiCorner = corner }
+
+    /** This device's memory in GB, as Android reports it (a little under what's on the box). */
+    fun deviceMemoryGb(): Double {
+        val am = getApplication<Application>().getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        return android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem / 1073741824.0
+    }
+
+    /** How many connections a subscription's login says it allows; null when it doesn't say (playlists never do). */
+    fun connectionsKnown(subId: String?): Int? = connectionLimits[subId ?: activeSubscription?.id ?: ""]?.takeIf { it > 0 }
+
+    /** Open Multiview on [channel]. [from]: the list it was picked in; null when it's already on full screen. */
+    fun openMultiview(channel: Channel, from: Screen? = null) {
+        if (from != null) play(channel, from)
+        screen = Screen.Multiview
+    }
+
+    /** Back to one channel, full screen. Both connections close first, so the player can have one. */
+    fun leaveMultiview(channel: Channel) {
+        multi.release()
+        val i = playlist.indexOfFirst { it.uid == channel.uid }
+        if (i >= 0) { playAt(i); screen = Screen.Player } else play(channel, returnScreen)
+    }
+
+    /** Streams for each of the two channels, and why there aren't enough connections for both ([short]), if there aren't. */
+    data class MultiPlan(val first: List<Channel>, val second: List<Channel>, val short: String?)
+
+    private fun subIdOf(c: Channel): String = c.subId ?: activeSubscription?.id ?: ""
+
+    /** UHD last: two of those at once is too much for almost anything, and the pictures are small. */
+    private fun lighterFirst(channel: Channel): List<Channel> =
+        sourcesFor(channel).sortedBy { if (com.matchday.tv.data.ChannelNames.quality(it.providerName) == "UHD") 1 else 0 }
+
+    /** Fallbacks stay on the same subscription, so switching to one never takes a connection that wasn't counted. */
+    private fun startingWith(source: Channel, all: List<Channel>): List<Channel> =
+        listOf(source) + all.filter { it.uid != source.uid && subIdOf(it) == subIdOf(source) }
+
+    fun soloSources(channel: Channel): List<Channel> = lighterFirst(channel).let { startingWith(it.first(), it) }
+
+    /**
+     * Share two channels out over the connections there are: both on one subscription if it allows two,
+     * otherwise one each on two subscriptions that carry them.
+     */
+    fun planMultiview(a: Channel, b: Channel): MultiPlan {
+        val forA = lighterFirst(a)
+        val forB = lighterFirst(b)
+        // A recording has a connection too. Which subscription it's on can change, so allow for it on any.
+        val recording = com.matchday.tv.record.RecorderManager.activeCount()
+        fun room(sub: String) = limitFor(sub) - recording
+        for (x in forA) for (y in forB) {
+            val sx = subIdOf(x)
+            val sy = subIdOf(y)
+            if (if (sx == sy) room(sx) >= 2 else room(sx) >= 1 && room(sy) >= 1) return MultiPlan(startingWith(x, forA), startingWith(y, forB), null)
+        }
+        val x = forA.first()
+        val y = forB.first()
+        val names = listOf(x, y).distinctBy { subIdOf(it) }.joinToString(" ") { c ->
+            val name = subscriptionName(c.subId)
+            val known = connectionsKnown(c.subId)
+            if (known == null) "ShedTV can't tell how many connections $name allows. Most allow one."
+            else "$name allows ${com.matchday.tv.ui.connections(known)} at a time."
+        }
+        return MultiPlan(
+            startingWith(x, forA), startingWith(y, forB),
+            "Two channels need two connections. " + names + if (recording > 0) " A recording is using one as well." else "",
+        )
+    }
+
+    fun multiStreams(sources: List<Channel>): List<com.matchday.tv.player.MultiStream> =
+        sources.mapNotNull { c -> streamUrl(c)?.let { com.matchday.tv.player.MultiStream(it, agentFor(c.subId)) } }
 }

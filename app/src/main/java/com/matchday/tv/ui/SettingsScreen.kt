@@ -217,8 +217,9 @@ private fun SettingRow(
     val focus = remember { FocusRequester() }
     var open by remember { mutableStateOf(false) }
     // A change that rebuilds the screen (colour, text size) lands back on this row.
-    LaunchedEffect(Unit) {
-        if (ui.vm.settingsFocus == title) { delay(150); runCatching { focus.requestFocus() }; ui.vm.settingsFocus = null }
+    // So does closing the Multiview warning.
+    LaunchedEffect(ui.vm.multiviewWarning) {
+        if (ui.vm.settingsFocus == title && !ui.vm.multiviewWarning) { delay(150); runCatching { focus.requestFocus() }; ui.vm.settingsFocus = null }
     }
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -437,6 +438,13 @@ private fun TvSettings(vm: AppViewModel) {
             options = listOf("follow" to "Highlighted channel", "stay" to "What I was watching"), current = vm.previewMode,
         ) { vm.choosePreviewMode(it) }
     }
+
+    ToggleRow(
+        "Multiview",
+        "Watch two live channels at once, side by side or with one in the corner. Hold OK on a channel (or press ☰) and choose Multiview. Left and Right choose which one you hear.",
+        "Every channel needs its own connection to your provider, and most subscriptions only allow one. It's also hard work for a Fire Stick or small TV box, which may stutter or close ShedTV. No live rewind while it's on.",
+        tag = "Needs 2 connections", on = vm.multiview,
+    ) { vm.turnMultiview(it) }
 
     if (vm.activeSubscription != null) {
         SettingRow(
