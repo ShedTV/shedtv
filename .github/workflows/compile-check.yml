@@ -35,7 +35,7 @@ jobs:
           - { scenario: closed, api: 30 }
           - { scenario: closed, api: 34 }
           - { scenario: reboot, api: 30 }
-          - { scenario: reboot, api: 34 }
+          - { scenario: closed, api: 28 }
           - { scenario: screens, api: 30 }
     steps:
       - uses: actions/checkout@v5
