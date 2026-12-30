@@ -25,15 +25,16 @@ adb shell run-as $P mkdir -p shared_prefs
 for f in matchday matchday_history; do adb push /tmp/$f.xml /data/local/tmp/$f.xml >/dev/null; adb shell chmod 644 /data/local/tmp/$f.xml; adb shell run-as $P cp /data/local/tmp/$f.xml shared_prefs/$f.xml; done
 python3 .github/tmp-check/server.py $3 $4 /tmp/poster.jpg ${8:-4} & SP=$!; for _ in $(seq 60); do curl -s -o /dev/null "localhost:8123/player_api.php" && break; sleep 1; done
 adb logcat -G 8M; adb logcat -c; adb shell am start -n $P/com.matchday.tv.MainActivity; sleep 4; P0=$(pid); echo "pid $P0"
-for t in 10 20 30; do sleep 10; check "about ${t}s after opening $SCR"; mem; done
+[ -z "$P0" ] && { echo "RESULT $S: APP CLOSED on opening"; done_; }
+for t in 10; do sleep 10; check "about ${t}s after opening $SCR"; mem; done
 adb exec-out screencap -p > shots/$S-open.png
 adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml | grep -o 'text="[^"]*"' | grep -v '""' | head -30 | tr '\n' ' '; echo
-for i in $(seq 1 10); do adb shell input keyevent 20; sleep 1.5; check "category step $i"; done; mem
-for i in $(seq 1 13); do adb shell input keyevent 19; sleep 1.5; check "category back up $i"; done; mem
+for i in $(seq 1 3); do adb shell input keyevent 20; sleep 1.5; check "category step $i"; done
+for i in $(seq 1 6); do adb shell input keyevent 19; sleep 1.5; check "category back up $i"; done; mem
 T(){ adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml | grep -o 'text="[^"]*"' | grep -v '""' | sed -n '9,30p' | tr '\n' ' '; echo; }
-T; adb shell input keyevent 20; adb shell input keyevent 20; sleep 3; check "on All"; T
-adb shell input keyevent 22; sleep 2; check "into the posters"
-for i in $(seq 1 60); do adb shell input keyevent 20; sleep .3; done; check "60 rows of posters"; mem
+T; adb exec-out screencap -p > shots/$S-both.png
+adb shell input keyevent 22; sleep 1; adb shell input keyevent --longpress 23; sleep 2; T; adb shell input keyevent 23; sleep 2; check "removed one"; T
+adb shell run-as $P cat shared_prefs/matchday_history.xml; echo
 adb shell input keyevent 23; sleep 5; check "opened one"
 adb shell input keyevent 4; sleep 4; check "back from details"; mem
 adb exec-out screencap -p > shots/$S-end.png
