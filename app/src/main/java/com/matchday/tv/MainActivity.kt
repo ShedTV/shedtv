@@ -40,6 +40,8 @@ import com.matchday.tv.ui.Palette
 import com.matchday.tv.ui.formatTime
 import kotlinx.coroutines.delay
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil3.request.allowHardware
+import coil3.request.maxBitmapSize
 import com.matchday.tv.ui.MovieDetailsScreen
 import com.matchday.tv.ui.MoviesScreen
 import com.matchday.tv.ui.SeriesDetailsScreen
@@ -59,6 +61,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         appVm.appShown(true)
+        CrashNotes.shown(true)
     }
 
     // Every button press and touch counts as "still watching". One that answers the "stopping soon"
@@ -69,6 +72,12 @@ class MainActivity : ComponentActivity() {
     @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val code = event.keyCode
+        // The "closed by itself" note takes every button until OK or Back puts it away.
+        if (appVm.crashNote != null) {
+            val done = code == android.view.KeyEvent.KEYCODE_DPAD_CENTER || code == android.view.KeyEvent.KEYCODE_ENTER || code == android.view.KeyEvent.KEYCODE_BACK
+            if (done && event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) appVm.crashNote = null
+            return true
+        }
         val volume = code == android.view.KeyEvent.KEYCODE_VOLUME_UP || code == android.view.KeyEvent.KEYCODE_VOLUME_DOWN || code == android.view.KeyEvent.KEYCODE_VOLUME_MUTE
         if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             swallowKey = if (appVm.userActive() && !volume) code else 0
@@ -89,6 +98,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         appVm.appShown(false)
+        CrashNotes.shown(false)
         // Home button or the TV going to sleep: close the provider connection.
         appVm.live.stop()
         appVm.multi.stop()
@@ -120,6 +130,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashNotes.start(this, appVm.updater.currentBuild)?.let { appVm.crashNote = it }
+        // Posters stay out of graphics memory: an oddly shaped one could take the whole app down while being copied there.
+        coil3.SingletonImageLoader.setSafe { ctx ->
+            coil3.ImageLoader.Builder(ctx).allowHardware(false).maxBitmapSize(coil3.size.Size(2048, 2048)).build()
+        }
         hideSystemBars()
         // Get the shed wall ready off the main thread, so the start-up screen shows it straight away.
         Thread { com.matchday.tv.ui.ShedWall.get(applicationContext) }.start()
@@ -143,6 +158,13 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun App(vm: AppViewModel) {
+    val lib = vm.library
+    val place = vm.screen.toString() + when (vm.screen) {
+        Screen.Movies -> " / " + (lib.movieCategoryList().firstOrNull { it.id == lib.movieCategory }?.name ?: "")
+        Screen.Series -> " / " + (lib.seriesCategoryList().firstOrNull { it.id == lib.seriesCategory }?.name ?: "")
+        else -> ""
+    }
+    LaunchedEffect(place) { CrashNotes.at(place) }
     val alert = vm.watchlist.alert
     val quiet = vm.screen == Screen.Login || vm.screen == Screen.Loading || vm.screen == Screen.EditSubscription
     val alreadyWatching = vm.screen == Screen.Player && alert != null &&
@@ -186,6 +208,7 @@ private fun App(vm: AppViewModel) {
                 Text("Press any button to keep watching", color = Palette.TextSoft, fontSize = 14.sp)
             }
         }
+        vm.crashNote?.let { com.matchday.tv.ui.CrashNote(it) { vm.crashNote = null } }
         val flash = vm.flash
         LaunchedEffect(flash) { if (flash != null) { delay(5_000); vm.flash = null } }
         if (flash != null) {

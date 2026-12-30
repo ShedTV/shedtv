@@ -247,3 +247,20 @@ fun UpdateOffer(vm: AppViewModel) {
         }
     }
 }
+
+/** Shown once after ShedTV closed by itself, so the user can photograph it. The activity handles OK and Back. */
+@Composable
+fun CrashNote(text: String, onClose: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(Color(0xF207090C)).touchTap(onClose), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.width(720.dp).background(Palette.Card, androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("SHEDTV CLOSED BY ITSELF LAST TIME", color = Palette.Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Text("Please take a photo of this screen", color = Palette.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = DisplayFamily)
+            Text("Send it to whoever helps you with ShedTV. It shows them what went wrong.", color = Palette.TextSoft, fontSize = 15.sp, lineHeight = 21.sp)
+            Text(text, color = Palette.Text, fontSize = 12.sp, lineHeight = 16.sp)
+            Text("Press OK to carry on", color = Palette.TextMuted, fontSize = 14.sp)
+        }
+    }
+}

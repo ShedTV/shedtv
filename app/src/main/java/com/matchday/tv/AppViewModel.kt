@@ -207,6 +207,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** "Later" on the update offer: don't ask again until ShedTV next opens. */
     var updateLater by mutableStateOf(false)
 
+    /** Set at start-up when ShedTV closed by itself last time: what it was doing, for a photo. */
+    var crashNote by mutableStateOf<String?>(null)
+
     /** Offer the downloaded update only where restarting the app won't interrupt anything. */
     fun shouldOfferUpdate(): Boolean {
         if (!autoUpdate || updateLater || kidsMode) return false
@@ -1912,9 +1915,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun screenFor(id: String): Screen? = mainScreens.entries.firstOrNull { it.value == id }?.key
 
-    /** Where ShedTV opens, and where Back ends up. */
-    fun homeBase(): Screen {
-        val id = if (startScreen == "last") prefs.lastScreen ?: "home" else startScreen
+    /** Where ShedTV opens. */
+    fun homeBase(): Screen = baseFor(if (startScreen == "last") prefs.lastScreen ?: "home" else startScreen)
+
+    /**
+     * Where Back ends up. With "Wherever I was last", the last screen is always the one you're on, so Back
+     * goes Home first; otherwise it would close ShedTV from every menu page.
+     */
+    private fun backBase(): Screen = baseFor(if (startScreen == "last") "home" else startScreen)
+
+    private fun baseFor(id: String): Screen {
         val s = screenFor(id)
         if (s != null && id !in menuHidden && s != Screen.Recordings) return s
         return orderedMenu().firstOrNull { it !in menuHidden && it != "recordings" }?.let { screenFor(it) } ?: Screen.Home
@@ -1924,7 +1934,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var exitRequested by mutableStateOf(false)
 
     fun goHome() {
-        if (screen == homeBase()) exitRequested = true else screen = homeBase()
+        val base = backBase()
+        if (screen == base) exitRequested = true else screen = base
     }
 
     /** Step through categories (Menu button in the guide). */
