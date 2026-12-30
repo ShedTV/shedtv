@@ -56,7 +56,7 @@ import com.matchday.tv.Screen
 import com.matchday.tv.data.Category
 import kotlinx.coroutines.delay
 
-/** One poster tile's data, shared by movies and series. */
+/** One poster tile's data, shared by movies and series. [id] is the history id: two subscriptions can both have a film 5, and a list can't hold the same id twice. */
 private data class PosterData(val id: String, val title: String, val image: String?, val caption: String, val progress: Float?)
 
 @Composable
@@ -74,10 +74,10 @@ fun MoviesScreen(vm: AppViewModel) {
         categories = lib.movieCategoryList(), selected = cat, onCategory = { lib.movieCategory = it },
         count = { id -> if (id == cat) items.size else null },
         posters = remember(items, history) {
-            items.map { PosterData(it.id, it.name, it.poster, listOfNotNull(it.year.ifBlank { null }, it.rating?.let { r -> "★ $r" }).joinToString("  ·  "), history[it.id]?.progress) }
+            items.map { PosterData(lib.historyId(it.subId, it.id), it.name, it.poster, listOfNotNull(it.year.ifBlank { null }, it.rating?.let { r -> "★ $r" }).joinToString("  ·  "), history[lib.historyId(it.subId, it.id)]?.progress) }
         },
         onOpen = { id ->
-            items.firstOrNull { it.id == id }?.let { lib.showMovie(it); vm.navigate(Screen.MovieDetails) }
+            items.firstOrNull { lib.historyId(it.subId, it.id) == id }?.let { lib.showMovie(it); vm.navigate(Screen.MovieDetails) }
         },
         sort = lib.movieSort, onSort = { lib.chooseMovieSort(it) }, showSort = cat != com.matchday.tv.CAT_CONTINUE,
         onRemove = if (cat == com.matchday.tv.CAT_CONTINUE) { id -> lib.forget("movie", id) } else null,
@@ -97,9 +97,9 @@ fun SeriesScreen(vm: AppViewModel) {
         status = lib.seriesStatus,
         categories = lib.seriesCategoryList(), selected = cat, onCategory = { lib.seriesCategory = it },
         count = { id -> if (id == cat) items.size else null },
-        posters = remember(items) { items.map { PosterData(it.id, it.name, it.cover, listOfNotNull(it.year.ifBlank { null }, it.rating?.let { r -> "★ $r" }).joinToString("  ·  "), null) } },
+        posters = remember(items) { items.map { PosterData(lib.historyId(it.subId, it.id), it.name, it.cover, listOfNotNull(it.year.ifBlank { null }, it.rating?.let { r -> "★ $r" }).joinToString("  ·  "), null) } },
         onOpen = { id ->
-            items.firstOrNull { it.id == id }?.let { lib.showSeries(it); vm.navigate(Screen.SeriesDetails) }
+            items.firstOrNull { lib.historyId(it.subId, it.id) == id }?.let { lib.showSeries(it); vm.navigate(Screen.SeriesDetails) }
         },
         sort = lib.seriesSort, onSort = { lib.chooseSeriesSort(it) }, showSort = cat != com.matchday.tv.CAT_CONTINUE,
         onRemove = if (cat == com.matchday.tv.CAT_CONTINUE) { id -> lib.forget("episode", id) } else null,
