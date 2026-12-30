@@ -598,7 +598,7 @@ private fun MenuSettings(vm: AppViewModel) {
 
     ChoiceRow(
         "Open ShedTV on",
-        "The screen you see when ShedTV starts. Back from anywhere also brings you here, and Back on this screen closes ShedTV.",
+        "The screen you see when ShedTV starts. Back from anywhere also brings you here, and Back on this screen closes ShedTV. With \"Wherever I was last\", Back takes you to Home first.",
         "No effect on speed.",
         options = listOf("home" to "Home", "live" to "Live TV", "guide" to "Guide", "last" to "Wherever I was last"), current = vm.startScreen,
     ) { vm.chooseStart(it) }
