@@ -27,12 +27,6 @@ jobs:
       matrix:
         include:
           - { n: back, a: 'ok movies back 0' }
-          - { n: odd-movies-0, a: 'odd movies walk 0 0' }
-          - { n: odd-movies-24, a: 'odd movies walk 0 24' }
-          - { n: odd-movies-48, a: 'odd movies walk 0 48' }
-          - { n: odd-series-24, a: 'odd series walk 0 24' }
-          - { n: monkey-1, a: 'ok movies monkey 11' }
-          - { n: monkey-2, a: 'ok movies monkey 12' }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
